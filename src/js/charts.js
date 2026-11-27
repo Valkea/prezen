@@ -81,6 +81,92 @@
     return `M${f(x + w)} ${f(y + hh)}H${f(x + r)}${R(x, y + hh - r)}V${f(y + r)}${R(x + r, y)}H${f(x + w)}Z`;
   }
 
+  /** Layout of a Sankey diagram in box {x0, y0, x1, y1}: links [{from, to, value}] → nodes (columns by longest path
+   *  from the sources, nodes without outgoing flow in the last column) and bands. Repeated pairs add up; flows of
+   *  zero or less, loops and links closing a cycle are left out (counted in `dropped`). Node height: its larger
+   *  side (in or out); a few passes move each node towards the middle of the nodes it is linked to. */
+  PZ.sankeyLayout = function (links, box, nodeW, pad) {
+    const byName = new Map(), nodes = [], pairs = new Map();
+    let dropped = 0;
+    const node = (name) => {
+      if (!byName.has(name)) { const nd = { name, i: nodes.length, ins: [], outs: [], col: 0 }; byName.set(name, nd); nodes.push(nd); }
+      return byName.get(name);
+    };
+    for (const l of links) {
+      const a = String(l.from || '').trim(), b = String(l.to || '').trim();
+      if (!a && !b && l.value == null) continue;
+      if (!a || !b || a === b || !(l.value > 0)) { dropped++; continue; }
+      const key = a + '\u0000' + b;
+      if (pairs.has(key)) pairs.get(key).value += l.value;
+      else { const k = { source: node(a), target: node(b), value: l.value }; pairs.set(key, k); }
+    }
+    // cycles: depth-first walk, a link back to a node still being walked is dropped
+    const state = new Map(), kept = [];
+    const out = new Map(nodes.map((n) => [n, []]));
+    for (const k of pairs.values()) out.get(k.source).push(k);
+    const walk = (n) => {
+      state.set(n, 1);
+      for (const k of out.get(n)) {
+        const st = state.get(k.target);
+        if (st === 1) { dropped++; continue; }
+        kept.push(k);
+        if (!st) walk(k.target);
+      }
+      state.set(n, 2);
+    };
+    nodes.forEach((n) => { if (!state.get(n)) walk(n); });
+    kept.forEach((k) => { k.source.outs.push(k); k.target.ins.push(k); });
+    const used = nodes.filter((n) => n.ins.length || n.outs.length);
+    if (!used.length) return { nodes: [], links: [], dropped };
+    // columns: longest path from a source (the walk above left no cycle), sinks to the last column
+    const order = [], indeg = new Map(used.map((n) => [n, n.ins.length]));
+    const queue = used.filter((n) => !n.ins.length);
+    while (queue.length) { const n = queue.shift(); order.push(n); n.outs.forEach((k) => { k.target.col = Math.max(k.target.col, n.col + 1); indeg.set(k.target, indeg.get(k.target) - 1); if (!indeg.get(k.target)) queue.push(k.target); }); }
+    const last = Math.max(...used.map((n) => n.col));
+    used.forEach((n) => { if (!n.outs.length) n.col = last; n.value = Math.max(n.ins.reduce((a, k) => a + k.value, 0), n.outs.reduce((a, k) => a + k.value, 0)); });
+    const cols = Array.from({ length: last + 1 }, () => []);
+    used.forEach((n) => cols[n.col].push(n));
+    const H = box.y1 - box.y0, most = Math.max(...cols.map((c) => c.length));
+    pad = Math.max(0, Math.min(pad, (H * 0.5) / Math.max(1, most - 1)));
+    const ky = Math.min(...cols.filter((c) => c.length).map((c) => (H - pad * (c.length - 1)) / c.reduce((a, n) => a + n.value, 0)));
+    const step = last ? (box.x1 - box.x0 - nodeW) / last : 0;
+    cols.forEach((c, ci) => {
+      let y = box.y0 + (H - (c.reduce((a, n) => a + n.value * ky, 0) + pad * (c.length - 1))) / 2;
+      c.forEach((n) => { n.x0 = box.x0 + (last ? ci * step : (box.x1 - box.x0 - nodeW) / 2); n.x1 = n.x0 + nodeW; n.y0 = y; n.y1 = y + n.value * ky; y = n.y1 + pad; });
+    });
+    const mid = (n) => (n.y0 + n.y1) / 2;
+    const settle = (c) => {
+      c.sort((a, b) => a.y0 - b.y0);
+      let y = box.y0;
+      c.forEach((n) => { const d = y - n.y0; if (d > 0) { n.y0 += d; n.y1 += d; } y = n.y1 + pad; });
+      y = box.y1;
+      for (let i = c.length - 1; i >= 0; i--) { const n = c[i], d = n.y1 - y; if (d > 0) { n.y0 -= d; n.y1 -= d; } y = n.y0 - pad; }
+    };
+    for (let it = 0, alpha = 1; it < 6; it++, alpha *= 0.85) {
+      const pass = (list, side) => list.forEach((c) => {
+        c.forEach((n) => {
+          const ks = side === 'in' ? n.ins : n.outs;
+          if (!ks.length) return;
+          const w = ks.reduce((a, k) => a + k.value, 0);
+          const target = ks.reduce((a, k) => a + mid(side === 'in' ? k.source : k.target) * k.value, 0) / w;
+          const d = (target - mid(n)) * alpha;
+          n.y0 += d; n.y1 += d;
+        });
+        settle(c);
+      });
+      pass(cols.slice(1), 'in');
+      pass(cols.slice(0, -1).reverse(), 'out');
+    }
+    // where each band leaves and reaches its nodes: in the order of the nodes at the other end
+    used.forEach((n) => {
+      let y = n.y0;
+      n.outs.sort((a, b) => a.target.y0 - b.target.y0).forEach((k) => { k.width = k.value * ky; k.y0 = y; y += k.width; });
+      y = n.y0;
+      n.ins.sort((a, b) => a.source.y0 - b.source.y0).forEach((k) => { k.y1 = y; y += k.value * ky; });
+    });
+    return { nodes: used, links: kept, dropped, cols: last + 1 };
+  };
+
   /** The <svg> of a chart element. doc gives the slide colour used for the gaps between marks. */
   PZ.chartSvg = function (el, doc) {
     const W = Math.max(1, el.w), H = Math.max(1, el.h), st = el.style, fs = Math.max(4, st.size);
@@ -123,7 +209,7 @@
     }
 
     // legend
-    const items = slices ? slices : series.length >= 2 ? series : [];
+    const items = el.kind === 'sankey' ? [] : slices ? slices : series.length >= 2 ? series : [];
     if (el.legend !== 'none' && items.length) {
       const sw = fs * 0.7, lineKey = el.kind === 'line', kw = lineKey ? fs * 1.1 : sw, gapT = fs * 0.35, gapI = fs * 1.1, rowH = fs * 1.5;
       const key = (x, yc, c) => {
@@ -161,11 +247,37 @@
     if (bottom - top < fs || right - left < fs) return svg;
 
     if (slices) { drawPie(); return svg; }
+    if (el.kind === 'sankey') { drawSankey(); return svg; }
     if (!n) return svg;
     drawAxes();
     return svg;
 
     // ------------------------------------------------------------ pie / donut
+    // ------------------------------------------------------------ sankey
+    function drawSankey() {
+      const nodeW = Math.max(6, fs * 0.5), small = fs * 0.9;
+      const L = PZ.sankeyLayout(el.links, { x0: left, y0: top + fs * 0.2, x1: right, y1: bottom - fs * 0.2 }, nodeW, fs * 0.9);
+      if (!L.nodes.length) return;
+      // node colours follow their place in the data (first appearance), like series
+      const names = PZ.sankeyNodes(el), colorOf = (nd) => PZ.chartColor(el, names.indexOf(nd.name));
+      for (const k of L.links) {
+        const x0 = k.source.x1, x1 = k.target.x0, xm = (x0 + x1) / 2, w = k.width;
+        add('path', { d: `M${f(x0)} ${f(k.y0)}C${f(xm)} ${f(k.y0)} ${f(xm)} ${f(k.y1)} ${f(x1)} ${f(k.y1)}L${f(x1)} ${f(k.y1 + w)}C${f(xm)} ${f(k.y1 + w)} ${f(xm)} ${f(k.y0 + w)} ${f(x0)} ${f(k.y0 + w)}Z`,
+          fill: colorOf(k.source), opacity: '0.35' });
+      }
+      const gapW = L.cols > 1 ? (right - left - nodeW) / (L.cols - 1) - nodeW - fs * 0.8 : (right - left - nodeW) / 2 - fs * 0.8;
+      for (const nd of L.nodes) {
+        add('rect', { x: f(nd.x0), y: f(nd.y0), width: f(nodeW), height: f(Math.max(1, nd.y1 - nd.y0)), rx: f(Math.min(nodeW / 4, fs * 0.12)), fill: colorOf(nd) });
+        const lastCol = nd.col === L.cols - 1 && L.cols > 1, x = lastCol ? nd.x0 - fs * 0.4 : nd.x1 + fs * 0.4;
+        const num = el.values ? PZ.chartFmt(nd.value) : '';
+        const room = Math.max(0, gapW - (num ? wOf(num, small) + fs * 0.4 : 0));
+        const name = fit(nd.name, room, fs, fam, bold);
+        if (!name && !num) continue;
+        const tx = text(x, (nd.y0 + nd.y1) / 2, name, { anchor: lastCol ? 'end' : 'start' });
+        if (num) { const sp = h('svg:tspan', { 'font-size': f(small), opacity: '0.7', dx: name ? f(fs * 0.4) : null }); sp.textContent = num; tx.appendChild(sp); }
+      }
+    }
+
     function drawPie() {
       const cx = (left + right) / 2, cy = (top + bottom) / 2, r = Math.min(right - left, bottom - top) / 2;
       const ri = el.donut ? r * 0.58 : 0, total = slices.reduce((a, s) => a + s.v, 0);

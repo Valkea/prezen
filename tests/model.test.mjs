@@ -717,3 +717,42 @@ test('charts: round axis steps that cover the data', () => {
   assert.equal(PZ.chartFmt(2.5, 0.5), '2.5');
   assert.equal(PZ.chartFmt(2, 0.5), '2.0');
 });
+
+test('sankey: links survive normalisation; bad ones are cleaned', () => {
+  const d = PZ.newDoc();
+  const el = PZ.make.chart(d, { kind: 'sankey' });
+  assert.ok(el.links.length >= 5);
+  d.slides[0].els.push(el);
+  const once = plain(PZ.normalizeDoc(plain(d)));
+  assert.deepEqual(plain(once.slides[0].els[2]), plain(el));
+  const bad = PZ.normalizeEl({ type: 'chart', kind: 'sankey', links: [{ from: 'a', to: 'b', value: 'x' }, 'junk', { from: 3, to: 'c', value: 2 }] }, PZ.defaultTheme());
+  assert.deepEqual(plain(bad.links), [{ from: 'a', to: 'b', value: null }, { from: '', to: 'c', value: 2 }]);
+});
+
+test('sankey: grid in and out, a heading row is skipped, links from the series', () => {
+  assert.deepEqual(plain(PZ.linksFromGrid([['From', 'To', 'Amount'], ['A', 'B', '1 200'], ['', '', ''], ['B', 'C', '3,5']])),
+    [{ from: 'A', to: 'B', value: 1200 }, { from: 'B', to: 'C', value: 3.5 }]);
+  const el = PZ.make.chart(PZ.newDoc(), { labels: ['A', 'B'], series: [{ name: 'X', values: [2, 0] }, { name: 'Y', values: [null, 5] }] });
+  assert.deepEqual(plain(PZ.linksFromSeries(el)), [{ from: 'A', to: 'X', value: 2 }, { from: 'B', to: 'Y', value: 5 }]);
+  el.links = PZ.linksFromSeries(el);
+  assert.deepEqual(plain(PZ.linksGrid(el)), [['A', 'X', '2'], ['B', 'Y', '5']]);
+  assert.deepEqual(plain(PZ.sankeyNodes(el)), ['A', 'X', 'B', 'Y']);
+});
+
+test('sankey layout: columns, node sizes, bands; cycles and bad flows dropped', () => {
+  const links = [{ from: 'Salary', to: 'Budget', value: 30 }, { from: 'Gift', to: 'Budget', value: 10 }, { from: 'Budget', to: 'Rent', value: 25 },
+    { from: 'Budget', to: 'Food', value: 15 }, { from: 'Gift', to: 'Food', value: 5 }, { from: 'Rent', to: 'Salary', value: 1 }, { from: 'A', to: 'A', value: 3 }, { from: 'x', to: 'y', value: 0 }];
+  const L = PZ.sankeyLayout(links, { x0: 0, y0: 0, x1: 1000, y1: 500 }, 20, 10);
+  assert.equal(L.dropped, 3, 'loop, zero flow, cycle');
+  const n = Object.fromEntries(L.nodes.map((x) => [x.name, x]));
+  assert.equal(n.Salary.col, 0); assert.equal(n.Budget.col, 1); assert.equal(n.Food.col, 2); assert.equal(n.Rent.col, 2);
+  assert.equal(n.Gift.col, 0);
+  assert.equal(n.Budget.value, 40);
+  assert.equal(n.Food.value, 20);
+  for (const x of L.nodes) assert.ok(x.y0 >= -1e-6 && x.y1 <= 500 + 1e-6, x.name + ' inside');
+  const k = (x) => (x.y1 - x.y0) / x.value;
+  assert.ok(Math.abs(k(n.Budget) - k(n.Food)) < 1e-6, 'one scale for all nodes');
+  const out = n.Budget.outs.reduce((a, l) => a + l.width, 0);
+  assert.ok(Math.abs(out - (n.Budget.y1 - n.Budget.y0)) < 1e-6, 'bands fill the node');
+  assert.deepEqual(plain(PZ.sankeyLayout([], { x0: 0, y0: 0, x1: 10, y1: 10 }, 2, 1).nodes), []);
+});

@@ -615,12 +615,12 @@
 
   /** Chart type, its options, the data (dialog) and the colour of each series (or of each slice of a pie). */
   function chartControls(el) {
-    const pie = el.kind === 'pie', bar = el.kind === 'bar';
+    const pie = el.kind === 'pie', bar = el.kind === 'bar', sankey = el.kind === 'sankey';
     const box = h('div', null,
-      ui.row(t('Type'), ui.seg(el.kind, [{ value: 'bar', icon: 'chart-col', title: t('Bars') }, { value: 'line', icon: 'chart-line', title: t('Lines') }, { value: 'pie', icon: 'chart-pie', title: t('Pie') }],
-        set('Chart type', (v) => { el.kind = v; }, true))),
+      ui.row(t('Type'), ui.seg(el.kind, [{ value: 'bar', icon: 'chart-col', title: t('Bars') }, { value: 'line', icon: 'chart-line', title: t('Lines') }, { value: 'pie', icon: 'chart-pie', title: t('Pie') }, { value: 'sankey', icon: 'chart-sankey', title: t('Sankey (flows)') }],
+        set('Chart type', (v) => { el.kind = v; if (v === 'sankey' && !el.links.length) el.links = PZ.linksFromSeries(el); }, true))),
       ui.row(t('Data'), h('button', { class: 'ui-btn ui-small', title: t('Type or paste the numbers (Enter, or double-click the chart)'), onClick: () => PZ.edDialogs.chartData(el) }, PZ.icon('table'), h('span', { text: t('Edit data…') })),
-        h('span', { class: 'ed-mini-label', text: tn('{n} category', '{n} categories', el.labels.length) + (pie ? '' : ' · ' + tn('{n} series', '{n} data series', el.series.length)) })));
+        h('span', { class: 'ed-mini-label', text: sankey ? tn('{n} flow', '{n} flows', el.links.length) : tn('{n} category', '{n} categories', el.labels.length) + (pie ? '' : ' · ' + tn('{n} series', '{n} data series', el.series.length)) })));
     if (bar) {
       box.appendChild(ui.row(t('Bars'), ui.toggle(el.horiz, set('Horizontal bars', (v) => { el.horiz = v; }, true), t('Horizontal'))));
       box.appendChild(ui.row(' ', ui.toggle(el.stack, set('Stacked bars', (v) => { el.stack = v; }, true), t('Stacked'))));
@@ -631,13 +631,14 @@
     }
     if (pie) box.appendChild(ui.row(t('Pie'), ui.toggle(el.donut, set('Donut', (v) => { el.donut = v; }, true), t('Hole in the middle (donut)'))));
     box.appendChild(ui.row(t('Title'), ui.text(el.title, (v, done) => live('Chart title', () => { el.title = v.slice(0, 200); }, done), { placeholder: t('No title') })));
-    box.appendChild(ui.row(t('Legend'), ui.select(el.legend, [{ value: 'bottom', label: t('Below') }, { value: 'top', label: t('Above') }, { value: 'right', label: t('On the right') }, { value: 'none', label: t('None') }],
+    if (!sankey) box.appendChild(ui.row(t('Legend'), ui.select(el.legend, [{ value: 'bottom', label: t('Below') }, { value: 'top', label: t('Above') }, { value: 'right', label: t('On the right') }, { value: 'none', label: t('None') }],
       set('Legend', (v) => { el.legend = v; }))));
-    if (!pie && el.series.length < 2 && el.legend !== 'none') box.appendChild(h('p', { class: 'ed-hint', text: t('One series: no legend (the title can name it).') }));
+    if (!pie && !sankey && el.series.length < 2 && el.legend !== 'none') box.appendChild(h('p', { class: 'ed-hint', text: t('One series: no legend (the title can name it).') }));
     box.appendChild(ui.row(t('Labels'), ui.toggle(el.values, set('Value labels', (v) => { el.values = v; }, true), pie ? t('Percentages') : t('Values'))));
-    if (!pie) box.appendChild(ui.row(t('Grid'), ui.toggle(el.grid, set('Gridlines', (v) => { el.grid = v; }, true), t('Gridlines'))));
+    if (sankey) box.appendChild(h('p', { class: 'ed-hint', text: t('Each flow goes from one name to another; a name that receives and sends flows sits in the middle.') }));
+    if (!pie && !sankey) box.appendChild(ui.row(t('Grid'), ui.toggle(el.grid, set('Gridlines', (v) => { el.grid = v; }, true), t('Gridlines'))));
     // colours: one per series, or per slice (the first 8 categories; a pie folds the others into "Other")
-    const names = pie ? el.labels.slice(0, 8) : el.series.map((x) => x.name);
+    const names = sankey ? PZ.sankeyNodes(el).slice(0, PZ.CHART_MAX.colors) : pie ? el.labels.slice(0, 8) : el.series.map((x) => x.name);
     names.forEach((name, i) => {
       const label = (name || (pie ? t('Category') + ' ' + (i + 1) : t('Series {n}', { n: i + 1 }))).slice(0, 18);
       box.appendChild(ui.row(label, ui.color(PZ.chartColor(el, i), set('Chart colour', (v) => {

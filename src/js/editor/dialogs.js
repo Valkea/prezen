@@ -429,6 +429,7 @@
   /** The data of a chart: a grid to type in or paste spreadsheet cells into. Row 1 names the series, column 1 the
    *  categories; the top-left box takes a whole pasted table. Applied on OK (one undo step). */
   D.chartData = function (el0) {
+    if (el0.kind === 'sankey') { linksData(el0); return; }
     const id = el0.id, MAXR = PZ.CHART_MAX.cats + 1, MAXC = PZ.CHART_MAX.series + 1;
     let grid = PZ.chartGrid(el0);
     const box = h('div', { class: 'dlg-chart-grid' });
@@ -529,6 +530,82 @@
       } },
     ] });
   };
+
+  /** The flows of a Sankey diagram: rows of From, To, Amount, typed or pasted from a spreadsheet. */
+  function linksData(el0) {
+    const id = el0.id, MAX = PZ.CHART_MAX.links;
+    let rows = PZ.linksGrid(el0);
+    if (!rows.length) rows = [['', '', '']];
+    const box = h('div', { class: 'dlg-chart-grid' }), note = h('p', { class: 'ed-hint' });
+    let focus = null;
+    const at = (r, c) => box.querySelector(`input[data-r="${r}"][data-c="${c}"]`);
+    const limit = () => PZ.toast(t('A Sankey diagram can have up to {n} flows.', { n: MAX }));
+    function check() {
+      let bad = 0;
+      PZ.$$('input.dlg-num', box).forEach((n) => { const no = !!n.value.trim() && !(PZ.parseNum(n.value) > 0); n.classList.toggle('dlg-bad', no); if (no) bad++; });
+      note.textContent = bad ? t('Amounts in red are not positive numbers: those flows are left out.') : '';
+    }
+    function draw() {
+      const tbl = h('table', null, h('tr', null, [t('From'), t('To'), t('Amount')].map((s) => h('th', { class: 'dlg-head', text: s }))));
+      rows.forEach((row, r) => {
+        const tr = h('tr');
+        row.forEach((v, c) => {
+          const input = h('input', { class: 'ui-input' + (c === 2 ? ' dlg-num' : ''), value: v, spellcheck: 'false', dataset: { r: String(r), c: String(c) } });
+          input.addEventListener('input', () => { rows[r][c] = input.value; check(); });
+          input.addEventListener('paste', (e) => onPaste(e, r, c));
+          input.addEventListener('keydown', (e) => onKey(e, r, c));
+          tr.appendChild(h('td', null, input));
+        });
+        tr.appendChild(h('td', { class: 'dlg-x' }, rows.length > 1 ? ui.iconBtn('x', t('Delete this flow'), () => { rows.splice(r, 1); draw(); }) : null));
+        tbl.appendChild(tr);
+      });
+      box.replaceChildren(tbl);
+      if (focus) { const n = at(focus[0], focus[1]); if (n) { n.focus(); n.select(); } focus = null; }
+      check();
+    }
+    const addRow = () => { if (rows.length >= MAX) { limit(); return false; } rows.push(['', '', '']); return true; };
+    function onPaste(e, r, c) {
+      const text = (e.clipboardData && e.clipboardData.getData('text/plain')) || '';
+      if (!/[\t\n;]/.test(text.trim())) return;
+      e.preventDefault();
+      const sep = text.includes('\t') ? '\t' : ';';
+      let lines = text.replace(/\r\n?/g, '\n').replace(/\n+$/, '').split('\n').map((l) => l.split(sep).map((v) => v.trim()));
+      if (!r && !c && lines.length && lines[0][2] && PZ.parseNum(lines[0][2]) == null) lines = lines.slice(1); // a heading row
+      if (!r && !c && lines.length > 1) rows = []; // several rows into the first box: they replace the flows
+      let cut = false;
+      lines.forEach((cells, i) => cells.forEach((v, j) => {
+        const R = r + i, C = c + j;
+        if (C > 2) return;
+        if (R >= MAX) { cut = true; return; }
+        while (rows.length <= R) rows.push(['', '', '']);
+        rows[R][C] = v;
+      }));
+      if (cut) limit();
+      focus = [r, c];
+      draw();
+    }
+    function onKey(e, r, c) {
+      const down = e.key === 'Enter' || e.key === 'ArrowDown', up = e.key === 'ArrowUp';
+      if (!down && !up) return;
+      e.preventDefault();
+      if (up) { if (r) { const n = at(r - 1, c); n.focus(); n.select(); } return; }
+      if (r === rows.length - 1) { if (e.key !== 'Enter' || !addRow()) return; focus = [r + 1, 0]; draw(); return; }
+      const n = at(r + 1, c); n.focus(); n.select();
+    }
+    draw();
+    ui.modal({ title: t('Flows'), wide: true, content: [
+      h('p', { class: 'ed-hint', text: t('One flow per row: where it comes from, where it goes, how much. Paste three columns from a spreadsheet into the first box. A name that receives and sends flows links the steps.') }),
+      box, note,
+      h('div', { class: 'ui-btn-row' }, h('button', { class: 'ui-btn ui-small', onClick: () => { if (addRow()) { focus = [rows.length - 1, 0]; draw(); } } }, PZ.icon('plus'), h('span', { text: t('Flow') }))),
+    ], buttons: [
+      { label: t('Cancel'), run: (close) => close() },
+      { label: t('Apply'), primary: true, run: (close) => {
+        const el = E.findDeep(id), links = PZ.linksFromGrid(rows);
+        close();
+        if (el && JSON.stringify(el.links) !== JSON.stringify(links)) E.update('Chart data', () => { el.links = links; }, { refresh: 'stage thumb inspector' });
+      } },
+    ] });
+  }
 
   D.about = function () {
     ui.modal({ title: t('About PrezEn'), content: [

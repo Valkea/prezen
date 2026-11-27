@@ -690,6 +690,7 @@
       { label: t('Area'), icon: 'chart-area', run: add({ kind: 'line', area: true, dots: false }) },
       { label: t('Pie'), icon: 'chart-pie', run: add({ kind: 'pie', values: true }) },
       { label: t('Donut'), icon: 'chart-donut', run: add({ kind: 'pie', donut: true, values: true }) },
+      { label: t('Sankey (flows)'), icon: 'chart-sankey', run: add({ kind: 'sankey', values: true }) },
       '-', { label: t('From the selected table'), icon: 'table', disabled: !E.table(), run: () => E.chartFromTable() }]);
   }
 

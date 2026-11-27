@@ -33,7 +33,8 @@
 - 🧮 **Tables.** Insert a table from the toolbar (pick its size on the grid), type in its cells (<kbd>Tab</kbd> goes to the next
   cell and adds a row at the end), add or delete rows and columns from the panel or a right-click on a cell, drag the lines
   between cells to resize columns and rows. Header row, banded rows, line and cell colours.
-- 📊 **Charts.** Columns, bars, stacked columns, lines, areas, pies and donuts, drawn as vector graphics (sharp at any
+- 📊 **Charts.** Columns, bars, stacked columns, lines, areas, pies, donuts and Sankey diagrams (flows typed or pasted
+  as From / To / Amount rows), drawn as vector graphics (sharp at any
   size, vector in the PDF). Type the numbers or paste cells from a spreadsheet (**Enter** or a double-click on the chart),
   or make a chart from a table. Title, legend, value labels, gridlines, a colour per series; the default colours stay
   readable for colour-blind viewers.
@@ -137,7 +138,7 @@ created from a local file point there.
 | `src/js/model.js` | Document format, defaults, validation (`normalizeDoc`), layouts, fonts |
 | `src/js/assets.js` | Image references: embedded assets, Drive / S3 / Dropbox / relative paths |
 | `src/js/shapes.js`, `icons.js` | Vector shapes and the built-in icon set |
-| `src/js/charts.js` | Bar, line and pie charts as SVG (axes, ticks, legend, labels) |
+| `src/js/charts.js` | Bar, line, pie and Sankey charts as SVG (axes, ticks, legend, labels, flow layout) |
 | `src/js/effects.js` | Effect library and the keyframe engine (Web Animations API) |
 | `src/js/fun.js` | Fun pack: particle scenes (inline SVG sprites) and the effects that use them |
 | `src/js/render.js` | Slide → DOM, shared by editor, player, thumbnails and print |

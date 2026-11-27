@@ -243,7 +243,7 @@
   ];
   const LOOK_KEYS = { text: [], shape: ['fill', 'fill2', 'gangle', 'stroke', 'sw', 'dash', 'radius'], image: ['radius', 'bw', 'bc', 'filters'], icon: ['color', 'sw'], group: [],
     table: ['header', 'hfill', 'hcolor', 'fill', 'band', 'stroke', 'sw'], chart: ['kind', 'horiz', 'stack', 'area', 'dots', 'donut', 'legend', 'values', 'grid', 'colors'] };
-  const CONTENT_KEYS = ['id', 'html', 'src', 'svg', 'name', 'alt', 'crop', 'link', 'locked', 'els', 'cells', 'labels', 'series', 'title'];
+  const CONTENT_KEYS = ['id', 'html', 'src', 'svg', 'name', 'alt', 'crop', 'link', 'locked', 'els', 'cells', 'labels', 'series', 'links', 'title'];
 
   /** What "Copy properties" keeps of an element: everything but its content. */
   PZ.propsOf = function (el) {
@@ -383,8 +383,13 @@
       o = Object.assign({}, o);
       const sample = o.series ? {} : { labels: [t('Q1'), t('Q2'), t('Q3'), t('Q4')],
         series: [{ name: t('This year'), values: [12, 19, 15, 24] }, { name: t('Last year'), values: [9, 13, 14, 17] }] };
+      if (o.kind === 'sankey' && !o.links) {
+        const B = t('Budget');
+        sample.links = [[t('Salary'), B, 3000], [t('Freelance'), B, 800], [B, t('Rent'), 1100], [B, t('Food'), 600], [B, t('Transport'), 300],
+          [B, t('Savings'), 1000], [B, t('Leisure'), 800]].map(([from, to, value]) => ({ from, to, value }));
+      }
       return base('chart', Object.assign({ kind: 'bar', horiz: false, stack: false, area: false, dots: true, donut: false, title: '', legend: 'bottom',
-        values: false, grid: true, colors: [], labels: [], series: [] }, sample, o, {
+        values: false, grid: true, colors: [], labels: [], series: [], links: [] }, sample, o, {
         style: styleOf(doc, o, { size: Math.round((doc.h || 1080) * 0.022), align: 'center' }),
       }));
     },
@@ -506,8 +511,8 @@
    * as bars (side by side or stacked, upright or lying), lines (optional area and points) or a pie / donut (of the
    * first series). colors[i]: colour of series i (of slice i in a pie), missing or '' for the default palette.
    * One text format (style) for the title, labels and legend. */
-  PZ.CHART_MAX = { cats: 60, series: 8 };
-  PZ.CHART_KINDS = ['bar', 'line', 'pie'];
+  PZ.CHART_MAX = { cats: 60, series: 8, links: 200, colors: 24 };
+  PZ.CHART_KINDS = ['bar', 'line', 'pie', 'sankey'];
   const LEGENDS = ['bottom', 'top', 'right', 'none'];
 
   /** A number typed or pasted from a spreadsheet: "1 234,5", "1,234.5", "12 %", "€3.2", "(15)", "−4". null if none. */
@@ -550,6 +555,26 @@
       series: Array.from({ length: ns }, (_, k) => ({ name: (head[k + 1] || '').slice(0, 80), values: rows.map((r) => PZ.parseNum(r[k + 1] || '')) })),
     };
   };
+  /* A Sankey diagram (kind 'sankey') draws links [{from, to, value}] between named nodes instead of the series;
+   * colors[i] is then the colour of node i (in order of first appearance). */
+  /** Node names of a Sankey's links, in order of first appearance. */
+  PZ.sankeyNodes = function (el) {
+    const seen = new Set();
+    (el.links || []).forEach((l) => [l.from, l.to].forEach((n) => { n = (n || '').trim(); if (n) seen.add(n); }));
+    return Array.from(seen);
+  };
+  /** Links of the categories × series data: category → series, for each positive value. */
+  PZ.linksFromSeries = (el) => el.labels.flatMap((l, i) => el.series.filter((s) => s.values[i] > 0 && l && s.name)
+    .map((s) => ({ from: l, to: s.name, value: s.values[i] }))).slice(0, PZ.CHART_MAX.links);
+  /** Links as a grid of strings (From, To, Amount) and back; a first row whose amount is no number is a heading. */
+  PZ.linksGrid = (el) => el.links.map((l) => [l.from, l.to, numText(l.value)]);
+  PZ.linksFromGrid = function (grid) {
+    let rows = (Array.isArray(grid) ? grid : []).filter(Array.isArray).map((r) => [0, 1, 2].map((i) => (r[i] == null ? '' : String(r[i]).trim())));
+    rows = rows.filter((r) => r.some(Boolean));
+    if (rows.length && rows[0][2] && PZ.parseNum(rows[0][2]) == null) rows.shift();
+    return rows.slice(0, PZ.CHART_MAX.links).map((r) => ({ from: r[0].slice(0, 80), to: r[1].slice(0, 80), value: PZ.parseNum(r[2]) }));
+  };
+
   /** Chart data from a table element: its first row names the series, its first column the categories. */
   PZ.chartDataFromTable = (tb) => PZ.chartFromGrid(tb.cells.map((row) => row.map((c) => PZ.htmlToText(c.html).replace(/\s+/g, ' ').trim())));
 
@@ -868,7 +893,10 @@
     el.labels = Array.from({ length: n }, (_, i) => (typeof labels[i] === 'number' && isFinite(labels[i]) ? String(labels[i]) : S(labels[i], '', 80)));
     const num = (v) => (typeof v === 'number' && isFinite(v) && Math.abs(v) < 1e15 ? v : null);
     el.series = (raw.length ? raw : [{}]).map((s) => ({ name: S(s.name, '', 80), values: Array.from({ length: n }, (_, i) => num(Array.isArray(s.values) ? s.values[i] : null)) }));
-    el.colors = (Array.isArray(e.colors) ? e.colors.slice(0, PZ.CHART_MAX.series) : []).map((c) => C(c, ''));
+    const num2 = (v) => (typeof v === 'number' && isFinite(v) && Math.abs(v) < 1e15 ? v : null);
+    el.links = (Array.isArray(e.links) ? e.links : []).filter((l) => l && typeof l === 'object').slice(0, PZ.CHART_MAX.links)
+      .map((l) => ({ from: S(l.from, '', 80), to: S(l.to, '', 80), value: num2(l.value) }));
+    el.colors = (Array.isArray(e.colors) ? e.colors.slice(0, PZ.CHART_MAX.colors) : []).map((c) => C(c, ''));
     while (el.colors.length && !el.colors[el.colors.length - 1]) el.colors.pop();
     el.style = normStyle(e.style, theme, { size: 24, align: 'center' });
   }

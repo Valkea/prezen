@@ -472,3 +472,4 @@ body.pz-editor-body { margin: 0; background: var(--bg); color: var(--text); font
 .dlg-chart-grid .dlg-x { width: 28px; text-align: center; }
 .dlg-chart-grid .dlg-x .ui-icon-btn { opacity: 0.55; }
 .dlg-chart-grid .dlg-x .ui-icon-btn:hover { opacity: 1; }
+.dlg-chart-grid .dlg-head { text-align: left; font-weight: 600; padding: 0 7px 2px; color: var(--muted); }
