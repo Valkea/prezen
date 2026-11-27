@@ -655,6 +655,7 @@
     e.preventDefault();
     e.stopPropagation();
     const t = (e.clipboardData && e.clipboardData.getData('text/plain')) || '';
+    if (E.isClipMarker(t)) return; // copied elements, not text
     document.execCommand('insertText', false, t);
   }
 

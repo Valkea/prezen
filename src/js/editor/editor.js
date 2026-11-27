@@ -250,12 +250,19 @@
     E.commit('Duplicate', (d, s) => s.els.push(...copies));
     E.select(copies.map((c) => c.id));
   };
-  E.copySel = function () {
+  /** The text copy / cut put in the system clipboard, so paste can tell our elements from text copied elsewhere. */
+  E.isClipMarker = (text) => /^prezen:\d+$/.test((text || '').trim());
+  /** Copy the selection. Called from a menu (no copy event), it also writes the marker to the system clipboard,
+   * otherwise an older marker stays there and Ctrl+V would paste it as text. */
+  E.copySel = function (opts) {
     const els = E.selected();
     if (!els.length) return false;
-    E.clipboard = { els: PZ.clone(els), assets: {} };
+    E.clipboard = { els: PZ.clone(els), assets: {}, text: 'prezen:' + Date.now() };
     els.forEach((e) => { if (e.src && e.src.startsWith('asset:')) E.clipboard.assets[e.src.slice(6)] = E.doc.assets[e.src.slice(6)]; });
-    try { localStorage.setItem('prezen:clip', JSON.stringify(E.clipboard)); } catch (e) { /* large images: memory only */ }
+    try { localStorage.setItem('prezen:clip', JSON.stringify(E.clipboard)); } catch (e) { // large images: memory only, drop the older copy
+      try { localStorage.removeItem('prezen:clip'); } catch (err) { /* ignore */ }
+    }
+    if (!(opts && opts.fromEvent) && navigator.clipboard) navigator.clipboard.writeText(E.clipboard.text).catch(() => {});
     return true;
   };
   E.cutSel = function () { if (E.copySel()) E.deleteSel(); };
@@ -616,14 +623,16 @@
 
   /** Paste: our own elements, an image from the clipboard, an image URL, or plain text. */
   async function onPaste(e) {
-    if (E.player || document.querySelector('.ui-backdrop') || e.target.closest('input, textarea, [contenteditable="true"]')) return;
+    if (E.player) return;
+    if (document.querySelector('.ui-backdrop') || e.target.closest('input, textarea, [contenteditable="true"]')) {
+      if (e.clipboardData && E.isClipMarker(e.clipboardData.getData('text/plain'))) e.preventDefault(); // never paste the marker as text
+      return;
+    }
     const dt = e.clipboardData;
     const file = dt && Array.from(dt.files || []).find((f) => /^image\//.test(f.type));
     if (file) { e.preventDefault(); E.insertImage(PZ.addAsset(E.doc, await PZ.imageFileToDataUrl(file))); return; }
     const text = dt ? dt.getData('text/plain') : '';
-    let clip = E.clipboard;
-    try { clip = JSON.parse(localStorage.getItem('prezen:clip') || 'null') || clip; } catch (err) { /* ignore */ }
-    if (clip && clip.text && text === clip.text) { e.preventDefault(); E.paste(); return; }
+    if (E.isClipMarker(text)) { e.preventDefault(); E.paste(); return; } // our elements (the last copy, even if the marker is older)
     if (!text) { if (E.paste()) e.preventDefault(); return; }
     e.preventDefault();
     const txt = text.trim();
@@ -646,9 +655,7 @@
     // copy / cut put a marker in the system clipboard, so paste can tell our elements from text copied elsewhere
     const onCopy = (cut) => (e) => {
       if (E.player || document.querySelector('.ui-backdrop') || e.target.closest('input, textarea, [contenteditable="true"]') || !E.sel.length) return;
-      E.copySel();
-      E.clipboard.text = 'prezen:' + Date.now();
-      try { localStorage.setItem('prezen:clip', JSON.stringify(E.clipboard)); } catch (err) { /* large images: memory only */ }
+      E.copySel({ fromEvent: true });
       if (e.clipboardData) e.clipboardData.setData('text/plain', E.clipboard.text);
       e.preventDefault();
       if (cut) E.deleteSel();
