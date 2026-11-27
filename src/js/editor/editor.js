@@ -288,6 +288,25 @@
     { label: t('Delete column'), icon: 'col-del', danger: true, disabled: E.table() && E.table().cols.length < 2, run: () => E.tableOp('del-col') },
   ];
 
+  /** New chart (o: its kind and options), centred, with sample data to replace. */
+  E.insertChart = function (o) {
+    const d = E.doc, body = d.textStyles && d.textStyles.body; // the deck's body text: its font and colour suit the slides
+    const style = body ? { font: body.font, color: body.color } : {};
+    if (body) PZ.loadFont(body.font);
+    return insert(PZ.make.chart(d, Object.assign(center(d.w * 0.55, d.h * 0.55), { style }, o)), 'Add chart');
+  };
+  /** A chart of the selected table's numbers (first row: series names, first column: categories). */
+  E.chartFromTable = function () {
+    const tb = E.table();
+    if (!tb) return;
+    const data = PZ.chartDataFromTable(tb);
+    if (!data.series.some((s) => s.values.some((v) => v != null))) {
+      PZ.toast(t('No numbers in this table. Its first row names the series, its first column the categories.'));
+      return;
+    }
+    E.insertChart(Object.assign(data, { kind: 'bar' }));
+  };
+
   E.addSlide = function (layout, after) {
     const s = PZ.newSlide(E.doc, layout || 'title-content');
     const prev = E.slide();
@@ -661,6 +680,19 @@
       h('p', { class: 'ed-hint', text: t('Add rows and columns later from the table panel or a right-click on a cell.') })));
   }
 
+  function chartMenu(anchor) {
+    const add = (o) => () => E.insertChart(o);
+    ui.menu(anchor, [{ header: t('Add chart') },
+      { label: t('Columns'), icon: 'chart-col', run: add({ kind: 'bar' }) },
+      { label: t('Bars'), icon: 'chart-hbar', run: add({ kind: 'bar', horiz: true }) },
+      { label: t('Stacked columns'), icon: 'chart-stack', run: add({ kind: 'bar', stack: true }) },
+      { label: t('Lines'), icon: 'chart-line', run: add({ kind: 'line' }) },
+      { label: t('Area'), icon: 'chart-area', run: add({ kind: 'line', area: true, dots: false }) },
+      { label: t('Pie'), icon: 'chart-pie', run: add({ kind: 'pie', values: true }) },
+      { label: t('Donut'), icon: 'chart-donut', run: add({ kind: 'pie', donut: true, values: true }) },
+      '-', { label: t('From the selected table'), icon: 'table', disabled: !E.table(), run: () => E.chartFromTable() }]);
+  }
+
   function shapesMenu(anchor) {
     const grid = h('div', { class: 'ed-shape-grid' });
     for (const [kind, def] of Object.entries(PZ.SHAPES)) {
@@ -688,6 +720,7 @@
         tb('image', t('Image'), () => PZ.edDialogs.image({ onPick: (ref) => E.insertImage(ref) }), { title: t('Add image (I)') }),
         tb('shapes', t('Shapes'), (a) => shapesMenu(a)),
         tb('table', t('Table'), (a) => tableMenu(a), { title: t('Add table') }),
+        tb('chart-col', t('Chart'), (a) => chartMenu(a), { title: t('Add chart') }),
         tb('star', t('Icons'), () => PZ.edDialogs.icons({ onPick: (svg, name) => E.insertIcon(svg, name) })),
         tb('sparkles', t('Animations'), () => PZ.edStudio.open(), { title: t('Transition & animation studio') })),
       h('div', { class: 'ed-grow' }),
@@ -766,6 +799,7 @@
     if (k === 'Enter' && E.sel.length === 1) {
       const el = E.one();
       if (el.type === 'text' || el.type === 'shape' || el.type === 'table') { e.preventDefault(); PZ.edStage.startEdit(el.id); } else if (el.type === 'image' && el.src) { e.preventDefault(); PZ.edStage.startCrop(el.id); }
+      else if (el.type === 'chart') { e.preventDefault(); PZ.edDialogs.chartData(el); }
       return;
     }
     if (mod || e.altKey) return;

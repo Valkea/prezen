@@ -242,8 +242,8 @@
     { id: 'text', name: 'Text format' }, { id: 'look', name: 'Appearance' }, { id: 'anim', name: 'Animation' },
   ];
   const LOOK_KEYS = { text: [], shape: ['fill', 'fill2', 'gangle', 'stroke', 'sw', 'dash', 'radius'], image: ['radius', 'bw', 'bc', 'filters'], icon: ['color', 'sw'], group: [],
-    table: ['header', 'hfill', 'hcolor', 'fill', 'band', 'stroke', 'sw'] };
-  const CONTENT_KEYS = ['id', 'html', 'src', 'svg', 'name', 'alt', 'crop', 'link', 'locked', 'els', 'cells'];
+    table: ['header', 'hfill', 'hcolor', 'fill', 'band', 'stroke', 'sw'], chart: ['kind', 'horiz', 'stack', 'area', 'dots', 'donut', 'legend', 'values', 'grid', 'colors'] };
+  const CONTENT_KEYS = ['id', 'html', 'src', 'svg', 'name', 'alt', 'crop', 'link', 'locked', 'els', 'cells', 'labels', 'series', 'title'];
 
   /** What "Copy properties" keeps of an element: everything but its content. */
   PZ.propsOf = function (el) {
@@ -378,6 +378,16 @@
       }));
       return el;
     },
+    /** o.labels / o.series: the data (default: a small sample to replace); o.kind: 'bar' | 'line' | 'pie'. */
+    chart: (doc, o) => {
+      o = Object.assign({}, o);
+      const sample = o.series ? {} : { labels: [t('Q1'), t('Q2'), t('Q3'), t('Q4')],
+        series: [{ name: t('This year'), values: [12, 19, 15, 24] }, { name: t('Last year'), values: [9, 13, 14, 17] }] };
+      return base('chart', Object.assign({ kind: 'bar', horiz: false, stack: false, area: false, dots: true, donut: false, title: '', legend: 'bottom',
+        values: false, grid: true, colors: [], labels: [], series: [] }, sample, o, {
+        style: styleOf(doc, o, { size: Math.round((doc.h || 1080) * 0.022), align: 'center' }),
+      }));
+    },
   };
 
   // ---------------------------------------------------------------- tables
@@ -490,6 +500,58 @@
 
   /** Every rich text of an element: its own, or the text of each cell of a table. */
   PZ.elHtmls = (el) => (el.type === 'table' ? el.cells.flat().map((c) => c.html) : el.html ? [el.html] : []);
+
+  // ---------------------------------------------------------------- charts
+  /* A chart is one element: categories (labels) and up to 8 series of numbers (null: no value), drawn by charts.js
+   * as bars (side by side or stacked, upright or lying), lines (optional area and points) or a pie / donut (of the
+   * first series). colors[i]: colour of series i (of slice i in a pie), missing or '' for the default palette.
+   * One text format (style) for the title, labels and legend. */
+  PZ.CHART_MAX = { cats: 60, series: 8 };
+  PZ.CHART_KINDS = ['bar', 'line', 'pie'];
+  const LEGENDS = ['bottom', 'top', 'right', 'none'];
+
+  /** A number typed or pasted from a spreadsheet: "1 234,5", "1,234.5", "12 %", "€3.2", "(15)", "−4". null if none. */
+  PZ.parseNum = function (s) {
+    if (typeof s === 'number') return isFinite(s) ? s : null;
+    if (typeof s !== 'string') return null;
+    let x = s.trim().replace(/[\s\u00a0\u202f']/g, '').replace(/[\u2212\u2013]/g, '-');
+    let neg = false;
+    if (/^\(.*\)$/.test(x)) { neg = true; x = x.slice(1, -1); }
+    x = x.replace(/^([+-]?)[^\d.,+-]+/, '$1').replace(/[^\d.,]+$/, ''); // currency signs, %, units
+    if (!/^[+-]?[\d.,]*\d[\d.,]*$/.test(x)) return null;
+    const c = x.lastIndexOf(','), d = x.lastIndexOf('.'), many = (ch) => x.split(ch).length > 2;
+    if (c >= 0 && d >= 0) x = c > d ? x.replace(/\./g, '').replace(',', '.') : x.replace(/,/g, '');
+    else if (c >= 0) x = /^[+-]?[1-9]\d{0,2}(,\d{3})+$/.test(x) ? x.replace(/,/g, '') : many(',') ? '' : x.replace(',', '.');
+    else if (d >= 0 && many('.')) x = /^[+-]?[1-9]\d{0,2}(\.\d{3})+$/.test(x) ? x.replace(/\./g, '') : '';
+    const v = x ? Number(x) : NaN;
+    return isFinite(v) ? (neg ? -v : v) : null;
+  };
+  /** A value as the data grid shows it (decimal comma in French). */
+  const numText = (v) => (v == null ? '' : PZ.lang === 'fr' ? String(v).replace('.', ',') : String(v));
+
+  /** The chart's data as a grid of strings: row 0 = '' then the series names, then one row per category
+   *  (its label, then its values). */
+  PZ.chartGrid = (el) => [[''].concat(el.series.map((s) => s.name))].concat(el.labels.map((l, i) => [l].concat(el.series.map((s) => numText(s.values[i])))));
+
+  /** {labels, series} from a grid of strings laid out like chartGrid (empty rows and columns at the end dropped;
+   *  at most CHART_MAX; text that is not a number counts as no value). */
+  PZ.chartFromGrid = function (grid) {
+    let rows = (Array.isArray(grid) ? grid : []).filter(Array.isArray).map((r) => r.map((c) => (c == null ? '' : String(c).trim())));
+    const empty = (r) => r.every((c) => !c);
+    while (rows.length > 1 && empty(rows[rows.length - 1])) rows.pop();
+    let nc = Math.max(0, ...rows.map((r) => r.length));
+    while (nc > 2 && rows.every((r) => !r[nc - 1])) nc--;
+    const head = rows[0] || [];
+    rows = rows.slice(1, PZ.CHART_MAX.cats + 1);
+    if (!rows.length) rows = [['']];
+    const ns = PZ.clamp(nc - 1, 1, PZ.CHART_MAX.series);
+    return {
+      labels: rows.map((r) => (r[0] || '').slice(0, 80)),
+      series: Array.from({ length: ns }, (_, k) => ({ name: (head[k + 1] || '').slice(0, 80), values: rows.map((r) => PZ.parseNum(r[k + 1] || '')) })),
+    };
+  };
+  /** Chart data from a table element: its first row names the series, its first column the categories. */
+  PZ.chartDataFromTable = (tb) => PZ.chartFromGrid(tb.cells.map((row) => row.map((c) => PZ.htmlToText(c.html).replace(/\s+/g, ' ').trim())));
 
   // ---------------------------------------------------------------- groups
   /* A group is one element made of others: selected, moved, resized, turned, faded and animated as a whole.
@@ -688,7 +750,7 @@
   ];
 
   // ---------------------------------------------------------------- validation (shared links and files are untrusted)
-  const TYPES = new Set(['text', 'image', 'shape', 'icon', 'group', 'table']);
+  const TYPES = new Set(['text', 'image', 'shape', 'icon', 'group', 'table', 'chart']);
   const GROUP_DEPTH = 8;
   const ALIGN = new Set(['left', 'center', 'right', 'justify']);
   const VALIGN = new Set(['top', 'middle', 'bottom']);
@@ -761,6 +823,7 @@
       // is kept here (copied properties have no elements) and dropped from slides by normalizeSlide
       el.els = normEls(e.els, theme, depth + 1).map((c) => Object.assign(c, { anim: null, locked: false }));
     } else if (e.type === 'table') normTable(el, e, theme);
+    else if (e.type === 'chart') normChart(el, e, theme);
     return el;
   };
 
@@ -790,6 +853,24 @@
     el.hfill = C(e.hfill, ''); el.hcolor = C(e.hcolor, '#ffffff');
     el.fill = C(e.fill, ''); el.band = C(e.band, ''); el.stroke = C(e.stroke, ''); el.sw = PZ.clamp(N(e.sw, 0), 0, 40);
     el.style = normStyle(e.style, theme, { size: 32, pad: 14, valign: 'middle' });
+  }
+
+  /** A chart: one to CHART_MAX series, as many values as categories (finite numbers or null), known options. */
+  function normChart(el, e, theme) {
+    el.kind = PZ.CHART_KINDS.includes(e.kind) ? e.kind : 'bar';
+    el.horiz = !!e.horiz; el.stack = !!e.stack; el.area = !!e.area; el.dots = e.dots !== false; el.donut = !!e.donut;
+    el.values = !!e.values; el.grid = e.grid !== false;
+    el.legend = LEGENDS.includes(e.legend) ? e.legend : 'bottom';
+    el.title = S(e.title, '', 200);
+    const raw = Array.isArray(e.series) ? e.series.filter((s) => s && typeof s === 'object').slice(0, PZ.CHART_MAX.series) : [];
+    const labels = Array.isArray(e.labels) ? e.labels.slice(0, PZ.CHART_MAX.cats) : [];
+    const n = PZ.clamp(labels.length || Math.max(0, ...raw.map((s) => (Array.isArray(s.values) ? s.values.length : 0))), 1, PZ.CHART_MAX.cats);
+    el.labels = Array.from({ length: n }, (_, i) => (typeof labels[i] === 'number' && isFinite(labels[i]) ? String(labels[i]) : S(labels[i], '', 80)));
+    const num = (v) => (typeof v === 'number' && isFinite(v) && Math.abs(v) < 1e15 ? v : null);
+    el.series = (raw.length ? raw : [{}]).map((s) => ({ name: S(s.name, '', 80), values: Array.from({ length: n }, (_, i) => num(Array.isArray(s.values) ? s.values[i] : null)) }));
+    el.colors = (Array.isArray(e.colors) ? e.colors.slice(0, PZ.CHART_MAX.series) : []).map((c) => C(c, ''));
+    while (el.colors.length && !el.colors[el.colors.length - 1]) el.colors.pop();
+    el.style = normStyle(e.style, theme, { size: 24, align: 'center' });
   }
 
   /** Elements of a slide or a group: valid ones only, groups with at least one element. */

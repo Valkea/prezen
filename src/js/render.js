@@ -167,6 +167,9 @@
     } else if (el.type === 'table') {
       body.appendChild(tableGrid(el, mode));
       if (sh && sh.box) body.firstChild.style.boxShadow = sh.box;
+    } else if (el.type === 'chart') {
+      body.appendChild(PZ.chartSvg(el, doc));
+      if (sh && sh.drop) body.style.filter = sh.drop;
     } else if (el.type === 'group') {
       // its elements, placed in its box: they turn, fade and animate with it
       if (sh && sh.drop) body.style.filter = sh.drop;

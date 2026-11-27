@@ -416,7 +416,7 @@
       ['Editor', ''], [mod + ' S', 'Save (to the opened file, or as a new file)'], [mod + ' O', 'Open a file'], [mod + ' Z / ' + mod + ' ' + sh + ' Z', 'Undo / redo'],
       [mod + ' C / X / V', 'Copy / cut / paste (also images and text from other apps)'], [mod + ' ' + alt + ' C / V', 'Copy / paste properties (position, size, format…)'], [mod + ' D', 'Duplicate'], [mod + ' A', 'Select all'],
       [mod + ' G / ' + mod + ' ' + sh + ' G', 'Group / ungroup'], ['Double-click a group', 'Pick one of its elements (change it, type in it)'],
-      ['Del', 'Delete'], ['Arrows (Shift)', 'Nudge 1 px (10 px)'], ['Enter / double-click', 'Edit text'], ['Tab / Shift Tab', 'Indent / outdent paragraphs and list items (while typing)'],['Tab / Shift Tab', 'Next / previous cell (typing in a table)'],['Enter / ↑ ↓', 'Cell below / above (typing in a table; Shift Enter: new line)'],['Enter / double-click', 'Crop the selected picture'], ['Esc', 'Stop editing / deselect'],
+      ['Del', 'Delete'], ['Arrows (Shift)', 'Nudge 1 px (10 px)'], ['Enter / double-click', 'Edit text'], ['Tab / Shift Tab', 'Indent / outdent paragraphs and list items (while typing)'],['Tab / Shift Tab', 'Next / previous cell (typing in a table)'],['Enter / ↑ ↓', 'Cell below / above (typing in a table; Shift Enter: new line)'],['Enter / double-click', 'Crop the selected picture'],['Enter / double-click', 'Edit the data of the selected chart'], ['Esc', 'Stop editing / deselect'],
       [mod + ' ] / [', 'Forward / backward (Shift: front / back)'], ['T · I · R · E', 'Add text · image · rectangle · ellipse'], ['N', 'New slide'],
       ['Page ↑ / ↓', 'Previous / next slide'], ['Alt drag', 'Move without snapping'], ['Shift drag', 'Keep proportions / straight lines / 15° steps'], [mod + ' ' + t('wheel'), 'Zoom'], ['Space drag', 'Pan (when zoomed in)'],
       ['F5 / Shift F5', 'Present from start / from this slide'],
@@ -424,6 +424,110 @@
       ['S', 'Presenter view (notes, next slide, timer)'], ['B / W', 'Black / white screen'], ['F', 'Full screen'], ['Esc', 'Exit'],
     ];
     ui.modal({ title: t('Keyboard shortcuts'), content: h('table', { class: 'dlg-keys' }, rows.map(([k, v]) => v ? h('tr', null, h('td', null, h('kbd', { text: t(k) })), h('td', { text: t(v) })) : h('tr', null, h('th', { colspan: '2', text: t(k) })))) });
+  };
+
+  /** The data of a chart: a grid to type in or paste spreadsheet cells into. Row 1 names the series, column 1 the
+   *  categories; the top-left box takes a whole pasted table. Applied on OK (one undo step). */
+  D.chartData = function (el0) {
+    const id = el0.id, MAXR = PZ.CHART_MAX.cats + 1, MAXC = PZ.CHART_MAX.series + 1;
+    let grid = PZ.chartGrid(el0);
+    const box = h('div', { class: 'dlg-chart-grid' });
+    const note = h('p', { class: 'ed-hint' });
+    const limit = () => PZ.toast(t('A chart can have up to {cats} categories and {series} series.', PZ.CHART_MAX));
+    const width = () => Math.max(...grid.map((r) => r.length));
+    const square = () => { const w = width(); grid.forEach((r) => { while (r.length < w) r.push(''); }); };
+    let focus = null; // [row, col] to focus once drawn
+    const at = (r, c) => box.querySelector(`input[data-r="${r}"][data-c="${c}"]`);
+
+    function check() {
+      let bad = 0;
+      PZ.$$('input.dlg-num', box).forEach((n) => { const no = !!n.value.trim() && PZ.parseNum(n.value) == null; n.classList.toggle('dlg-bad', no); if (no) bad++; });
+      const el = E.findDeep(id);
+      note.textContent = [bad ? t('Cells in red are not numbers: the chart leaves them empty.') : '',
+        el && el.kind === 'pie' && width() > 2 ? t('A pie shows the first series only.') : ''].filter(Boolean).join(' ');
+    }
+    function draw() {
+      square();
+      const nc = width(), tbl = h('table');
+      grid.forEach((row, r) => {
+        const tr = h('tr');
+        row.forEach((v, c) => {
+          const corner = !r && !c;
+          const input = h('input', { class: 'ui-input' + (r && c ? ' dlg-num' : ' dlg-name'), value: v, dataset: { r: String(r), c: String(c) }, spellcheck: 'false',
+            placeholder: corner ? t('Paste') : !r ? t('Series {n}', { n: c }) : !c ? t('Category') : '',
+            title: corner ? t('Paste a whole table here (series names in its first row, categories in its first column)') : null });
+          input.addEventListener('input', () => { if (!corner) grid[r][c] = input.value; else input.value = ''; check(); });
+          input.addEventListener('paste', (e) => onPaste(e, r, c));
+          input.addEventListener('keydown', (e) => onKey(e, r, c));
+          tr.appendChild(h(!r || !c ? 'th' : 'td', null, input));
+        });
+        tr.appendChild(h('td', { class: 'dlg-x' }, r && grid.length > 2 ? ui.iconBtn('x', t('Delete this category'), () => { grid.splice(r, 1); draw(); }) : null));
+        tbl.appendChild(tr);
+      });
+      const foot = h('tr');
+      for (let c = 0; c < nc; c++) foot.appendChild(h('td', { class: 'dlg-x' }, c && nc > 2 ? ui.iconBtn('x', t('Delete this series'), () => { grid.forEach((row) => row.splice(c, 1)); draw(); }) : null));
+      tbl.appendChild(foot);
+      box.replaceChildren(tbl);
+      if (focus) { const n = at(focus[0], focus[1]); if (n) { n.focus(); n.select(); } focus = null; }
+      check();
+    }
+    const addRow = () => { if (grid.length >= MAXR) { limit(); return false; } grid.push(Array(width()).fill('')); return true; };
+    const addCol = () => { if (width() >= MAXC) { limit(); return false; } grid.forEach((row) => row.push('')); return true; };
+
+    /** Cells copied from a spreadsheet (tab-separated, or ; separated) fill the grid from the cell pasted into. */
+    function onPaste(e, r, c) {
+      const text = (e.clipboardData && e.clipboardData.getData('text/plain')) || '';
+      if (!/[\t\n;]/.test(text.trim())) return; // one value: the normal paste
+      e.preventDefault();
+      const sep = text.includes('\t') ? '\t' : ';';
+      const rows = text.replace(/\r\n?/g, '\n').replace(/\n+$/, '').split('\n').map((l) => l.split(sep));
+      let cut = false;
+      if (!r && !c) grid = [['']]; // the top-left box takes a whole table: it replaces the data
+      rows.forEach((cells, i) => cells.forEach((v, j) => {
+        const R = r + i, C = c + j;
+        if (R >= MAXR || C >= MAXC) { cut = true; return; }
+        while (grid.length <= R) grid.push([]);
+        while (grid[R].length <= C) grid[R].push('');
+        square();
+        if (R || C) grid[R][C] = v.trim();
+      }));
+      if (cut) limit();
+      focus = [r, c];
+      draw();
+    }
+    function onKey(e, r, c) {
+      const down = e.key === 'Enter' || e.key === 'ArrowDown', up = e.key === 'ArrowUp';
+      if (!down && !up) return;
+      e.preventDefault();
+      if (up) { if (r) { const n = at(r - 1, c); n.focus(); n.select(); } return; }
+      if (r === grid.length - 1) { if (e.key !== 'Enter' || !addRow()) return; focus = [r + 1, c]; draw(); return; }
+      const n = at(r + 1, c); n.focus(); n.select();
+    }
+    function swap() {
+      square();
+      if (width() > MAXR || grid.length > MAXC) { limit(); return; }
+      grid = Array.from({ length: width() }, (_, c) => grid.map((row) => row[c]));
+      draw();
+    }
+
+    draw();
+    ui.modal({ title: t('Chart data'), wide: true, content: [
+      h('p', { class: 'ed-hint', text: t('Type the numbers, or copy cells from a spreadsheet and paste them into a cell (or into the top-left box for a whole table). First row: the series; first column: the categories.') }),
+      box, note,
+      h('div', { class: 'ui-btn-row' },
+        h('button', { class: 'ui-btn ui-small', onClick: () => { if (addRow()) { focus = [grid.length - 1, 0]; draw(); } } }, PZ.icon('plus'), h('span', { text: t('Category') })),
+        h('button', { class: 'ui-btn ui-small', onClick: () => { if (addCol()) { focus = [0, width() - 1]; draw(); } } }, PZ.icon('plus'), h('span', { text: t('Series') })),
+        h('button', { class: 'ui-btn ui-small', title: t('Categories become series and series categories'), onClick: swap }, PZ.icon('swap'), h('span', { text: t('Swap rows and columns') }))),
+    ], buttons: [
+      { label: t('Cancel'), run: (close) => close() },
+      { label: t('Apply'), primary: true, run: (close) => {
+        const el = E.findDeep(id), data = PZ.chartFromGrid(grid);
+        close();
+        if (el && JSON.stringify([el.labels, el.series]) !== JSON.stringify([data.labels, data.series])) {
+          E.update('Chart data', () => { el.labels = data.labels; el.series = data.series; }, { refresh: 'stage thumb inspector' });
+        }
+      } },
+    ] });
   };
 
   D.about = function () {

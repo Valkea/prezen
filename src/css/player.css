@@ -38,6 +38,7 @@
 .pz-mode-play .pz-missing, .pz-mode-print .pz-missing { background: transparent; }
 
 .pz-shape-svg { position: absolute; inset: 0; overflow: visible; display: block; }
+.pz-chart-svg { position: absolute; inset: 0; overflow: visible; display: block; }
 .pz-icon-box { position: absolute; inset: 0; }
 .pz-icon-box > svg { display: block; width: 100%; height: 100%; overflow: visible; }
 

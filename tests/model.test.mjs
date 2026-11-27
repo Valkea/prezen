@@ -636,3 +636,84 @@ test('tables: resizing a row keeps the rows below, the table height follows', ()
   PZ.tableRemove(el, 'row', 0);
   assert.deepEqual(plain(PZ.tableTracks(el).map(Math.round)), [100, 100, 117]);
 });
+
+// ---------------------------------------------------------------- charts
+test('charts: a new chart has sample data and survives normalisation unchanged', () => {
+  const d = PZ.newDoc();
+  const el = PZ.make.chart(d, { kind: 'line', area: true, x: 10, y: 20, w: 900, h: 500 });
+  assert.equal(el.labels.length, 4);
+  assert.equal(el.series.length, 2);
+  d.slides[0].els.push(el);
+  el.colors = ['', '#ff0000'];
+  el.series[1].values[2] = null;
+  const once = plain(PZ.normalizeDoc(plain(d)));
+  assert.deepEqual(plain(once.slides[0].els[2]), plain(el));
+  assert.deepEqual(plain(PZ.normalizeDoc(once)), once);
+});
+
+test('charts: untrusted data gives one value per category, known options, sane sizes', () => {
+  const el = PZ.normalizeEl({ type: 'chart', kind: 'radar', legend: 'left', labels: ['a', 2, { x: 1 }],
+    series: [{ name: '<b>x</b>', values: [1, 'two', Infinity, 4] }, 'junk', ...Array(20).fill({ values: [1] })], colors: ['url(evil)', '#00ff00', ''] }, PZ.defaultTheme());
+  assert.equal(el.kind, 'bar');
+  assert.equal(el.legend, 'bottom');
+  assert.deepEqual(plain(el.labels), ['a', '2', '']);
+  assert.equal(el.series.length, PZ.CHART_MAX.series);
+  assert.deepEqual(plain(el.series[0].values), [1, null, null]);
+  assert.equal(el.series[0].name, '<b>x</b>', 'drawn as text, never as markup');
+  assert.deepEqual(plain(el.series[1].values), [1, null, null]);
+  assert.deepEqual(plain(el.colors), ['', '#00ff00']);
+  const empty = PZ.normalizeEl({ type: 'chart' }, PZ.defaultTheme());
+  assert.deepEqual(plain(empty.labels), ['']);
+  assert.deepEqual(plain(empty.series), [{ name: '', values: [null] }]);
+});
+
+test('charts: numbers typed or pasted in English or French formats', () => {
+  const cases = { '12': 12, '-3.5': -3.5, '3,5': 3.5, '0,125': 0.125, '1,234': 1234, '1,234.5': 1234.5, '1.234,5': 1234.5, '1 234 567': 1234567,
+    '1 234,5': 1234.5, '12 %': 12, '€3.20': 3.2, '$ 1,200': 1200, '(15)': -15, '−4': -4, '1.234.567': 1234567, '+7': 7 };
+  for (const [s, v] of Object.entries(cases)) assert.equal(PZ.parseNum(s), v, s);
+  for (const s of ['', 'abc', '1,2,3', '1.2.3', '-', '.', 'n/a']) assert.equal(PZ.parseNum(s), null, s);
+});
+
+test('charts: the data grid round-trips; empty rows and columns at the end go', () => {
+  const el = PZ.make.chart(PZ.newDoc(), { labels: ['A', 'B'], series: [{ name: 'S1', values: [1.5, null] }, { name: 'S2', values: [3, 4] }] });
+  const g = PZ.chartGrid(el);
+  assert.deepEqual(plain(g), [['', 'S1', 'S2'], ['A', '1.5', '3'], ['B', '', '4']]);
+  g.push(['', '', '']);
+  g.forEach((r) => r.push(''));
+  const back = PZ.chartFromGrid(g);
+  assert.deepEqual(plain(back), { labels: ['A', 'B'], series: [{ name: 'S1', values: [1.5, null] }, { name: 'S2', values: [3, 4] }] });
+  const big = PZ.chartFromGrid(Array.from({ length: 100 }, (_, r) => Array.from({ length: 20 }, (_, c) => String(r + c))));
+  assert.equal(big.labels.length, PZ.CHART_MAX.cats);
+  assert.equal(big.series.length, PZ.CHART_MAX.series);
+  assert.deepEqual(plain(PZ.chartFromGrid([])), { labels: [''], series: [{ name: '', values: [null] }] });
+});
+
+test('charts: a table gives a chart of its numbers; look pastes between charts, data stays', () => {
+  const d = PZ.newDoc();
+  const tb = PZ.make.table(d, { rows: 3, cols: 3 });
+  [['', 'North', 'South'], ['2025', '<b>1 200</b>', '900'], ['2026', '1 350', 'n/a']].forEach((r, i) => r.forEach((v, j) => { tb.cells[i][j].html = v; }));
+  const htmlToText = PZ.htmlToText; // needs a DOMParser: tags dropped instead
+  PZ.htmlToText = (html) => html.replace(/<[^>]*>/g, '');
+  let data;
+  try { data = PZ.chartDataFromTable(tb); } finally { PZ.htmlToText = htmlToText; }
+  assert.deepEqual(plain(data), { labels: ['2025', '2026'], series: [{ name: 'North', values: [1200, 1350] }, { name: 'South', values: [900, null] }] });
+  const a = PZ.make.chart(d, { kind: 'pie', donut: true, colors: ['#123456'] });
+  const b = PZ.make.chart(d, data);
+  d.slides[0].els.push(a, b);
+  assert.ok(PZ.pasteProps(d, d.slides[0], b, PZ.propsOf(a), ['look']));
+  assert.equal(b.kind, 'pie');
+  assert.deepEqual(plain(b.colors), ['#123456']);
+  assert.deepEqual(plain(b.labels), ['2025', '2026'], 'content stays');
+});
+
+test('charts: round axis steps that cover the data', () => {
+  assert.deepEqual(plain(PZ.niceTicks(0, 24, 5)), { lo: 0, hi: 25, step: 5, ticks: [0, 5, 10, 15, 20, 25] });
+  assert.deepEqual(plain(PZ.niceTicks(-3, 7, 5).ticks), [-4, -2, 0, 2, 4, 6, 8]);
+  assert.deepEqual(plain(PZ.niceTicks(-3, 7, 4).ticks), [-5, -2.5, 0, 2.5, 5, 7.5]);
+  assert.deepEqual(plain(PZ.niceTicks(0.1, 0.3, 2).ticks), [0.1, 0.2, 0.3], 'no float noise');
+  assert.deepEqual(plain(PZ.niceTicks(0, 0, 5).ticks), [0, 0.2, 0.4, 0.6, 0.8, 1]);
+  assert.deepEqual(plain(PZ.niceTicks(5, 5, 5)).lo, 0);
+  assert.equal(PZ.chartFmt(1500000, 500000, 1500000), '1.5M');
+  assert.equal(PZ.chartFmt(2.5, 0.5), '2.5');
+  assert.equal(PZ.chartFmt(2, 0.5), '2.0');
+});

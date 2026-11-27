@@ -461,3 +461,14 @@ body.pz-editor-body { margin: 0; background: var(--bg); color: var(--text); font
 .ed-tadd .pz-ico { width: 12px; height: 12px; }
 .ed-tadd-col { left: 100%; top: 0; margin: 0 0 0 10px; }
 .ed-tadd-row { left: 0; top: 100%; margin: 10px 0 0 0; }
+/* chart data grid (dialogs.js chartData) */
+.dlg-chart-grid { max-height: 52vh; overflow: auto; margin: 8px 0; }
+.dlg-chart-grid table { border-collapse: separate; border-spacing: 3px; }
+.dlg-chart-grid th, .dlg-chart-grid td { padding: 0; }
+.dlg-chart-grid .ui-input { width: 8.5em; min-width: 0; padding: 5px 7px; }
+.dlg-chart-grid th .ui-input { font-weight: 600; background: var(--panel-2); }
+.dlg-chart-grid .dlg-num { text-align: right; font-variant-numeric: tabular-nums; }
+.dlg-chart-grid .dlg-bad { border-color: var(--danger); color: var(--danger); }
+.dlg-chart-grid .dlg-x { width: 28px; text-align: center; }
+.dlg-chart-grid .dlg-x .ui-icon-btn { opacity: 0.55; }
+.dlg-chart-grid .dlg-x .ui-icon-btn:hover { opacity: 1; }

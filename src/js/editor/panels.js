@@ -344,6 +344,7 @@
     if (el.type === 'shape') return t((PZ.SHAPES[el.shape] || {}).name || 'Shape');
     if (el.type === 'group') return t('Group');
     if (el.type === 'table') { const s = PZ.htmlToText(el.cells[0].map((c) => c.html).join(' ')); return s ? s.slice(0, 28) : t('Table'); }
+    if (el.type === 'chart') return el.title ? el.title.slice(0, 28) : t('Chart');
     return t('Image');
   }
 
@@ -380,7 +381,7 @@
   }
 
   // ---------------------------------------------------------------- element
-  const typeName = (el) => ({ text: t('Text'), image: t('Image'), shape: t((PZ.SHAPES[el.shape] || {}).name || 'Shape'), icon: t('Icon'), group: t('Group'), table: t('Table') })[el.type];
+  const typeName = (el) => ({ text: t('Text'), image: t('Image'), shape: t((PZ.SHAPES[el.shape] || {}).name || 'Shape'), icon: t('Icon'), group: t('Group'), table: t('Table'), chart: t('Chart') })[el.type];
   // the box shadow is part of the element's look: it lives in its main style section
   const withShadow = (el, body) => { body.appendChild(ui.row(t('Shadow'), ui.select(el.shadow, Object.entries(PZ.SHADOWS).filter(([k2]) => k2 !== 'text').map(([k2, v]) => ({ value: k2, label: t(v.name) })), set('Shadow', (v) => { el.shadow = v; })))); return body; };
   /** The sections of an element's own look: text, shape, picture or icon. */
@@ -390,6 +391,7 @@
     if (el.type === 'image') pane.appendChild(ui.section('Image', withShadow(el, imageControls(el)), { open: true }));
     if (el.type === 'icon') pane.appendChild(ui.section('Icon', withShadow(el, iconControls(el)), { open: true }));
     if (el.type === 'table') { pane.appendChild(ui.section('Table', withShadow(el, tableControls(el)), { open: true })); pane.appendChild(ui.section('Text in table', textControls(el, false), { open: true })); }
+    if (el.type === 'chart') { pane.appendChild(ui.section('Chart', withShadow(el, chartControls(el)), { open: true })); pane.appendChild(ui.section('Chart text', chartTextControls(el), { open: true })); }
     if (el.type === 'group') {
       pane.appendChild(ui.section('Group', withShadow(el, h('div', null,
         h('p', { class: 'ed-hint', text: t('Moves, resizes, turns and animates its {n} elements as one. Double-click one of them to change it or edit its text.', { n: el.els.length }) }),
@@ -606,7 +608,59 @@
     box.appendChild(h('p', { class: 'ed-hint', text: el.evenRows ? el.header ? t('Drag the lines between cells to resize columns, the header row, or all the other rows at once (turn off “All the same” to size rows one by one).')
       : t('Drag the lines between cells to resize columns, or all rows at once (turn off “All the same” to size rows one by one).')
       : t('Drag the lines between cells to resize columns and rows.') }));
+    box.appendChild(ui.row(t('Chart'), h('button', { class: 'ui-btn ui-small', title: t('A new chart of this table: its first row names the series, its first column the categories'), onClick: () => E.chartFromTable() },
+      PZ.icon('chart-col'), h('span', { text: t('Make a chart') }))));
     return box;
+  }
+
+  /** Chart type, its options, the data (dialog) and the colour of each series (or of each slice of a pie). */
+  function chartControls(el) {
+    const pie = el.kind === 'pie', bar = el.kind === 'bar';
+    const box = h('div', null,
+      ui.row(t('Type'), ui.seg(el.kind, [{ value: 'bar', icon: 'chart-col', title: t('Bars') }, { value: 'line', icon: 'chart-line', title: t('Lines') }, { value: 'pie', icon: 'chart-pie', title: t('Pie') }],
+        set('Chart type', (v) => { el.kind = v; }, true))),
+      ui.row(t('Data'), h('button', { class: 'ui-btn ui-small', title: t('Type or paste the numbers (Enter, or double-click the chart)'), onClick: () => PZ.edDialogs.chartData(el) }, PZ.icon('table'), h('span', { text: t('Edit data…') })),
+        h('span', { class: 'ed-mini-label', text: tn('{n} category', '{n} categories', el.labels.length) + (pie ? '' : ' · ' + tn('{n} series', '{n} data series', el.series.length)) })));
+    if (bar) {
+      box.appendChild(ui.row(t('Bars'), ui.toggle(el.horiz, set('Horizontal bars', (v) => { el.horiz = v; }, true), t('Horizontal'))));
+      box.appendChild(ui.row(' ', ui.toggle(el.stack, set('Stacked bars', (v) => { el.stack = v; }, true), t('Stacked'))));
+    }
+    if (el.kind === 'line') {
+      box.appendChild(ui.row(t('Lines'), ui.toggle(el.area, set('Area under lines', (v) => { el.area = v; }, true), t('Fill below'))));
+      box.appendChild(ui.row(' ', ui.toggle(el.dots, set('Points on lines', (v) => { el.dots = v; }, true), t('Points'))));
+    }
+    if (pie) box.appendChild(ui.row(t('Pie'), ui.toggle(el.donut, set('Donut', (v) => { el.donut = v; }, true), t('Hole in the middle (donut)'))));
+    box.appendChild(ui.row(t('Title'), ui.text(el.title, (v, done) => live('Chart title', () => { el.title = v.slice(0, 200); }, done), { placeholder: t('No title') })));
+    box.appendChild(ui.row(t('Legend'), ui.select(el.legend, [{ value: 'bottom', label: t('Below') }, { value: 'top', label: t('Above') }, { value: 'right', label: t('On the right') }, { value: 'none', label: t('None') }],
+      set('Legend', (v) => { el.legend = v; }))));
+    if (!pie && el.series.length < 2 && el.legend !== 'none') box.appendChild(h('p', { class: 'ed-hint', text: t('One series: no legend (the title can name it).') }));
+    box.appendChild(ui.row(t('Labels'), ui.toggle(el.values, set('Value labels', (v) => { el.values = v; }, true), pie ? t('Percentages') : t('Values'))));
+    if (!pie) box.appendChild(ui.row(t('Grid'), ui.toggle(el.grid, set('Gridlines', (v) => { el.grid = v; }, true), t('Gridlines'))));
+    // colours: one per series, or per slice (the first 8 categories; a pie folds the others into "Other")
+    const names = pie ? el.labels.slice(0, 8) : el.series.map((x) => x.name);
+    names.forEach((name, i) => {
+      const label = (name || (pie ? t('Category') + ' ' + (i + 1) : t('Series {n}', { n: i + 1 }))).slice(0, 18);
+      box.appendChild(ui.row(label, ui.color(PZ.chartColor(el, i), set('Chart colour', (v) => {
+        while (el.colors.length <= i) el.colors.push('');
+        el.colors[i] = v || '';
+        while (el.colors.length && !el.colors[el.colors.length - 1]) el.colors.pop();
+      }), { palette: PZ.CHART_COLORS.concat([E.doc.theme.accent, E.doc.theme.accent2]), title: t('Colour') })));
+    });
+    if (el.colors.length) box.appendChild(ui.row(' ', h('button', { class: 'ui-btn ui-small ui-ghost', text: t('Default colours'), onClick: () => live('Chart colours', () => { el.colors = []; }, true) })));
+    return box;
+  }
+
+  /** Font, size and colour of the chart's title, labels and legend; where the title sits. */
+  function chartTextControls(el) {
+    const st = el.style;
+    const toggle = (icon, title, key) => ui.iconBtn(icon, t(title), () => live(title, () => { st[key] = !st[key]; }, true), { on: !!st[key] });
+    return h('div', null,
+      ui.row(t('Font'), ui.pick(st.font, fontOptions(), (v) => { PZ.loadFont(v); live('Font', () => { st.font = v; }, true); }, Object.assign({ cls: 'ed-font-select', onPreview: (v) => PZ.edStage.previewFont(el, v) }, fontPick))),
+      ui.row(t('Size'), ui.number(st.size, set('Font size', (v) => { st.size = v; }), { min: 4, max: 400, step: 1, unit: 'px' }),
+        ui.color(st.color, set('Text colour', (v) => { if (v) st.color = v; }), { palette: [E.doc.theme.color, '#5c6577', '#ffffff'], title: t('Text colour') })),
+      ui.row(t('Style'), h('div', { class: 'ui-btn-group' }, toggle('bold', 'Bold', 'bold'), toggle('italic', 'Italic', 'italic'))),
+      ui.row(t('Title'), ui.seg(st.align === 'justify' ? 'left' : st.align, [['left', 'Left'], ['center', 'Center'], ['right', 'Right']].map(([a, l]) => ({ value: a, icon: 'align-' + a, title: t(l) })),
+        set('Title alignment', (v) => { st.align = v; }))));
   }
 
   function iconControls(el) {

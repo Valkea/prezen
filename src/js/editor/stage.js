@@ -554,6 +554,7 @@
     if (el.type === 'text' || el.type === 'shape' || el.type === 'table') S.startEdit(el.id, false, e);
     else if (el.type === 'image' && el.src) S.startCrop(el.id);
     else if (el.type === 'image') replaceImage(el);
+    else if (el.type === 'chart') PZ.edDialogs.chartData(el);
     else if (el.type === 'icon') PZ.edDialogs.icons({ onPick: (svg, name) => E.update('Replace icon', () => { el.svg = svg; el.name = name; }) });
   }
 
@@ -595,6 +596,7 @@
       one && (one.type === 'text' || one.type === 'shape' || one.type === 'table') ? { label: t('Edit text'), icon: 'type', kbd: t('Enter'), run: () => S.startEdit(one.id, true) } : null,
       one && one.type === 'image' && one.src && !one.locked ? { label: crop ? t('Done cropping') : t('Crop picture'), icon: 'crop', kbd: t('Enter'), run: () => (crop ? S.endCrop() : S.startCrop(one.id)) } : null,
       one && one.type === 'image' && !one.locked ? { label: t('Replace image…'), icon: 'image', run: () => replaceImage(one) } : null,
+      one && one.type === 'chart' ? { label: t('Edit chart data…'), icon: 'table', kbd: t('Enter'), run: () => PZ.edDialogs.chartData(one) } : null,
       has ? '-' : null,
       has ? { label: t('Delete'), icon: 'trash', kbd: t('Del'), danger: true, run: () => E.deleteSel() } : null,
       !has ? '-' : null,
@@ -1140,7 +1142,7 @@
   };
   function applyFontPreview(el) {
     const node = nodeOf(el.id);
-    const tx = node && node.querySelector('.pz-text');
+    const tx = node && node.querySelector('.pz-text, .pz-chart-svg');
     if (tx) tx.style.fontFamily = PZ.fontStack(fontPreview && fontPreview.id === el.id ? fontPreview.name : el.style.font);
   }
 })(window.PZ = window.PZ || {});
