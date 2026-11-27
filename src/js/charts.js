@@ -81,6 +81,18 @@
     return `M${f(x + w)} ${f(y + hh)}H${f(x + r)}${R(x, y + hh - r)}V${f(y + r)}${R(x + r, y)}H${f(x + w)}Z`;
   }
 
+  /** Labels written outside their marks, along one axis: items [{pos, size}] (wanted centre, extent) get `at`, the
+   *  nearest centres that keep them apart and inside lo..hi (sorted by pos). One that cannot fit gets `at` = null. */
+  PZ.spreadLabels = function (items, lo, hi) {
+    items.sort((a, b) => a.pos - b.pos);
+    let e = -Infinity;
+    for (const it of items) { it.at = Math.max(it.pos, lo + it.size / 2, e + it.size / 2); e = it.at + it.size / 2; }
+    e = Infinity;
+    for (let i = items.length - 1; i >= 0; i--) { const it = items[i]; it.at = Math.min(it.at, hi - it.size / 2, e - it.size / 2); e = it.at - it.size / 2; }
+    items.forEach((it) => { if (it.at - it.size / 2 < lo - 0.5) it.at = null; });
+    return items;
+  };
+
   /** Layout of a Sankey diagram in box {x0, y0, x1, y1}: links [{from, to, value}] → nodes (columns by longest path
    *  from the sources, nodes without outgoing flow in the last column) and bands. Repeated pairs add up; flows of
    *  zero or less, loops and links closing a cycle are left out (counted in `dropped`). Node height: its larger
@@ -279,31 +291,65 @@
     }
 
     function drawPie() {
-      const cx = (left + right) / 2, cy = (top + bottom) / 2, r = Math.min(right - left, bottom - top) / 2;
-      const ri = el.donut ? r * 0.58 : 0, total = slices.reduce((a, s) => a + s.v, 0);
+      const cx = (left + right) / 2, cy = (top + bottom) / 2, total = slices.reduce((a, s) => a + s.v, 0);
+      let r = Math.min(right - left, bottom - top) / 2;
       const P = (a, rr) => `${f(cx + rr * Math.cos(a))} ${f(cy + rr * Math.sin(a))}`;
       if (!total) { add('circle', { cx: f(cx), cy: f(cy), r: f(r), fill: ink, opacity: '0.08' }); return; }
-      const gap = slices.length > 1 ? Math.max(2, fs * 0.08) : 0;
+      const size = fs * 0.9, pct = fmtOf({ style: 'percent', maximumFractionDigits: 0 });
+      const hole = (rr) => (el.donut ? rr * 0.58 : 0);
       let a0 = -Math.PI / 2;
       for (const s of slices) {
-        const a1 = a0 + (s.v / total) * Math.PI * 2, large = a1 - a0 > Math.PI ? 1 : 0;
+        const share = s.v / total;
+        s.a0 = a0; s.a1 = a0 = a0 + share * Math.PI * 2;
+        s.label = share < 0.005 ? '<' + pct.format(0.01) : pct.format(share);
+        s.lw = wOf(s.label, size);
+      }
+      const fits = (s, rr) => {
+        const ri = hole(rr), rl = ri ? (rr + ri) / 2 : rr * 0.62;
+        return (s.a1 - s.a0) * rl >= s.lw + fs * 0.4 && !(ri && rr - ri < size * 1.2) && !(!ri && rr * 0.76 < s.lw);
+      };
+      // labels that do not fit their slice go outside, with a line to it: the pie shrinks to leave them room
+      const reach = size * 0.8, run = size * 0.8, gapT = fs * 0.25, lh = size * 1.25;
+      let out = [];
+      if (el.values && el.callouts) {
+        out = slices.filter((s) => !fits(s, r));
+        if (out.length) {
+          const lw = Math.max(...out.map((s) => s.lw));
+          r = Math.max(r * 0.5, Math.min((right - left) / 2 - reach - run - gapT - lw, (bottom - top) / 2 - reach - lh / 2));
+          out = slices.filter((s) => !fits(s, r));
+        }
+      }
+      const ri = hole(r), gap = slices.length > 1 ? Math.max(2, fs * 0.08) : 0;
+      for (const s of slices) {
+        const large = s.a1 - s.a0 > Math.PI ? 1 : 0;
         let d;
         if (slices.length === 1) d = `M${P(0, r)}A${f(r)} ${f(r)} 0 1 1 ${P(Math.PI, r)}A${f(r)} ${f(r)} 0 1 1 ${P(0, r)}Z` + (ri ? `M${P(0, ri)}A${f(ri)} ${f(ri)} 0 1 0 ${P(Math.PI, ri)}A${f(ri)} ${f(ri)} 0 1 0 ${P(0, ri)}Z` : '');
-        else if (ri) d = `M${P(a0, r)}A${f(r)} ${f(r)} 0 ${large} 1 ${P(a1, r)}L${P(a1, ri)}A${f(ri)} ${f(ri)} 0 ${large} 0 ${P(a0, ri)}Z`;
-        else d = `M${f(cx)} ${f(cy)}L${P(a0, r)}A${f(r)} ${f(r)} 0 ${large} 1 ${P(a1, r)}Z`;
+        else if (ri) d = `M${P(s.a0, r)}A${f(r)} ${f(r)} 0 ${large} 1 ${P(s.a1, r)}L${P(s.a1, ri)}A${f(ri)} ${f(ri)} 0 ${large} 0 ${P(s.a0, ri)}Z`;
+        else d = `M${f(cx)} ${f(cy)}L${P(s.a0, r)}A${f(r)} ${f(r)} 0 ${large} 1 ${P(s.a1, r)}Z`;
         add('path', { d, fill: s.color, 'fill-rule': 'evenodd', stroke: gap ? surface : null, 'stroke-width': gap ? f(gap) : null, 'stroke-linejoin': 'round' });
-        s.a0 = a0; s.a1 = a1;
-        a0 = a1;
       }
       if (!el.values) return;
-      const rl = ri ? (r + ri) / 2 : r * 0.62, size = fs * 0.9;
-      const pct = fmtOf({ style: 'percent', maximumFractionDigits: 0 });
+      const rl = ri ? (r + ri) / 2 : r * 0.62;
       for (const s of slices) {
-        const share = s.v / total, label = share < 0.005 ? '<' + pct.format(0.01) : pct.format(share);
-        const room = (s.a1 - s.a0) * rl, lw = wOf(label, size);
-        if (room < lw + fs * 0.4 || (ri && r - ri < size * 1.2) || (!ri && r * 0.76 < lw)) continue;
+        if (out.includes(s) || !fits(s, r)) continue;
         const am = (s.a0 + s.a1) / 2;
-        text(cx + rl * Math.cos(am), cy + rl * Math.sin(am), label, { size, anchor: 'middle', fill: inkOn(s.color) });
+        text(cx + rl * Math.cos(am), cy + rl * Math.sin(am), s.label, { size, anchor: 'middle', fill: inkOn(s.color) });
+      }
+      // outside: right and left of the pie, kept apart, each joined to the middle of its slice's edge
+      const lineW = f(Math.max(1, fs * 0.04));
+      for (const side of [1, -1]) {
+        const list = out.map((s) => { const am = (s.a0 + s.a1) / 2; return { s, am, pos: cy + (r + reach) * Math.sin(am), size: lh }; })
+          .filter((it) => (Math.cos(it.am) >= 0) === (side > 0));
+        PZ.spreadLabels(list, top, bottom);
+        const colX = cx + side * (r + reach + run);
+        for (const it of list) {
+          const lx = colX + side * gapT;
+          if (it.at == null || (side > 0 ? lx + it.s.lw > right + 0.5 : lx - it.s.lw < left - 0.5)) continue;
+          const c = Math.cos(it.am), sn = Math.sin(it.am), r0 = r + gap / 2 + 1;
+          add('polyline', { points: `${f(cx + r0 * c)},${f(cy + r0 * sn)} ${f(cx + (r + reach) * c)},${f(it.at)} ${f(colX)},${f(it.at)}`,
+            fill: 'none', stroke: ink, 'stroke-width': lineW, opacity: '0.55', 'stroke-linejoin': 'round', 'stroke-linecap': 'round' });
+          text(lx, it.at, it.s.label, { size, anchor: side > 0 ? 'start' : 'end' });
+        }
       }
     }
 
@@ -389,13 +435,30 @@
       /** Bars of every series: grouped side by side, or stacked. rect(c0, thickness, v0, v1) maps to the slide. */
       function bars(band, rect, endOf, c00) {
         const gap = Math.max(2, fs * 0.08), group = band * 0.72, r = fs * 0.22, size = small;
-        const thick = stack ? Math.min(group, fs * 4) : Math.min((group - gap * (ns - 1)) / ns, fs * 3.5);
+        let thick = stack ? Math.min(group, fs * 4) : Math.min((group - gap * (ns - 1)) / ns, fs * 3.5);
+        // stacked: a segment too small for its value can have it written beside the stack (on the right of a column,
+        // above a lying bar), with a line to it. The stacks get thinner to keep that room inside their band.
+        const lh = size * 1.25, run = size * 0.9, gapT = fs * 0.25, lineW = f(Math.max(1, fs * 0.04));
+        const alongOf = (v) => { const b = rect(0, 1, 0, v); return horiz ? b.w : b.h; };
+        const tooSmall = (v, along, th) => { const lw = wOf(PZ.chartFmt(v), size); return horiz ? along < lw + fs * 0.4 || th < size * 1.1 : along < size * 1.1 || th < lw + fs * 0.3; };
+        let side = 0;
+        if (stack && el.values && el.callouts) {
+          const vals = [];
+          for (let i = 0; i < n; i++) series.forEach((s) => { if (s.values[i]) vals.push(s.values[i]); });
+          for (let k = 0; k < 2; k++) {
+            const out = vals.filter((v) => tooSmall(v, alongOf(v) - gap, thick));
+            side = !out.length ? 0 : horiz ? lh + run * 0.6 : run + gapT + Math.max(...out.map((v) => wOf(PZ.chartFmt(v), size)));
+            if (!side) break;
+            thick = Math.min(thick, Math.max(band * 0.3, band * 0.9 - side));
+          }
+        }
         if (thick < 0.5) return;
         const groupW = stack ? thick : thick * ns + gap * (ns - 1);
-        const labelsOut = [];
+        const labelsOut = [], linesOut = [];
         for (let i = 0; i < n; i++) {
-          const g0 = c00 + band * i + (band - groupW) / 2;
+          const g0 = c00 + band * i + (band - groupW - side) / 2 + (horiz ? side : 0);
           if (stack) {
+            const pend = [];
             let p = 0, q = 0, lastP = -1, lastQ = -1;
             series.forEach((s, k) => { const v = s.values[i]; if (v > 0) lastP = k; else if (v < 0) lastQ = k; });
             series.forEach((s, k) => {
@@ -411,8 +474,10 @@
               if (el.values) {
                 const s2 = PZ.chartFmt(v), lw = wOf(s2, size), along = horiz ? b.w : b.h, across = horiz ? b.h : b.w;
                 if ((horiz ? along >= lw + fs * 0.4 && across >= size * 1.1 : along >= size * 1.1 && across >= lw + fs * 0.3)) labelsOut.push([b.x + b.w / 2, b.y + b.h / 2, s2, { size, anchor: 'middle', fill: inkOn(s.color) }]);
+                else if (side) pend.push({ b, s2, lw, pos: horiz ? b.x + b.w / 2 : b.y + b.h / 2, size: horiz ? lw + fs * 0.4 : lh });
               }
             });
+            if (pend.length) callouts(pend, g0, i);
           } else {
             series.forEach((s, k) => {
               const v = s.values[i];
@@ -434,7 +499,30 @@
             });
           }
         }
+        linesOut.forEach((pts) => add('polyline', { points: pts, fill: 'none', stroke: ink, 'stroke-width': lineW, opacity: '0.55', 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }));
         labelsOut.forEach((a) => text(...a));
+
+        /** The values written beside stack i (g0: where it starts across), kept apart along it. */
+        function callouts(items, g0, i) {
+          const P = (x, y) => f(x) + ',' + f(y);
+          if (horiz) {
+            PZ.spreadLabels(items, px0, right);
+            const ly = g0 - run * 0.6 - lh / 2;
+            for (const it of items) {
+              if (it.at == null) continue;
+              linesOut.push(`${P(it.pos, g0 - 1)} ${P(it.at, g0 - run * 0.6)}`);
+              labelsOut.push([it.at, ly, it.s2, { size, anchor: 'middle' }]);
+            }
+          } else {
+            PZ.spreadLabels(items, py0, py1);
+            const bx = g0 + thick, end = c00 + band * (i + 1) + (i < n - 1 ? (band - thick - side) / 2 : 0);
+            for (const it of items) {
+              if (it.at == null || bx + run + gapT + it.lw > end + 0.5) continue;
+              linesOut.push(`${P(bx + 1, it.pos)} ${P(bx + run * 0.45, it.at)} ${P(bx + run, it.at)}`);
+              labelsOut.push([bx + run + gapT, it.at, it.s2, { size, anchor: 'start' }]);
+            }
+          }
+        }
       }
       function shrink(b, end, gap) {
         if (end === 'top') { b.y += gap; b.h -= gap; } else if (end === 'bottom') b.h -= gap;

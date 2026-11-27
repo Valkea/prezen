@@ -756,3 +756,16 @@ test('sankey layout: columns, node sizes, bands; cycles and bad flows dropped', 
   assert.ok(Math.abs(out - (n.Budget.y1 - n.Budget.y0)) < 1e-6, 'bands fill the node');
   assert.deepEqual(plain(PZ.sankeyLayout([], { x0: 0, y0: 0, x1: 10, y1: 10 }, 2, 1).nodes), []);
 });
+
+test('charts: values that do not fit go outside by default, kept apart and inside their range', () => {
+  const d = PZ.newDoc();
+  assert.equal(PZ.make.chart(d, { kind: 'pie' }).callouts, true, 'on for new charts');
+  assert.equal(PZ.normalizeEl({ type: 'chart', kind: 'pie' }, d.theme).callouts, true, 'on for older charts');
+  assert.equal(PZ.normalizeEl({ type: 'chart', kind: 'pie', callouts: false }, d.theme).callouts, false);
+  const items = PZ.spreadLabels([{ pos: 10, size: 4 }, { pos: 11, size: 4 }, { pos: 50, size: 4 }], 0, 100);
+  assert.deepEqual(items.map((i) => i.at), [10, 14, 50], 'pushed apart in order');
+  const edge = PZ.spreadLabels([{ pos: 99, size: 4 }, { pos: 98, size: 4 }], 0, 100);
+  assert.deepEqual(edge.map((i) => i.at), [94, 98], 'kept inside the top end');
+  const full = PZ.spreadLabels([{ pos: 5, size: 6 }, { pos: 5, size: 6 }], 0, 10);
+  assert.equal(full.filter((i) => i.at == null).length, 1, 'one that cannot fit is left out');
+});

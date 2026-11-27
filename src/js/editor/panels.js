@@ -635,6 +635,7 @@
       set('Legend', (v) => { el.legend = v; }))));
     if (!pie && !sankey && el.series.length < 2 && el.legend !== 'none') box.appendChild(h('p', { class: 'ed-hint', text: t('One series: no legend (the title can name it).') }));
     box.appendChild(ui.row(t('Labels'), ui.toggle(el.values, set('Value labels', (v) => { el.values = v; }, true), pie ? t('Percentages') : t('Values'))));
+    if (el.values && (pie || (bar && el.stack))) box.appendChild(ui.row(' ', ui.toggle(el.callouts, set('Labels outside', (v) => { el.callouts = v; }, true), t('Outside when too small'))));
     if (sankey) box.appendChild(h('p', { class: 'ed-hint', text: t('Each flow goes from one name to another; a name that receives and sends flows sits in the middle.') }));
     if (!pie && !sankey) box.appendChild(ui.row(t('Grid'), ui.toggle(el.grid, set('Gridlines', (v) => { el.grid = v; }, true), t('Gridlines'))));
     // colours: one per series, or per slice (the first 8 categories; a pie folds the others into "Other")

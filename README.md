@@ -36,7 +36,8 @@
 - 📊 **Charts.** Columns, bars, stacked columns, lines, areas, pies, donuts and Sankey diagrams (flows typed or pasted
   as From / To / Amount rows), drawn as vector graphics (sharp at any
   size, vector in the PDF). Type the numbers or paste cells from a spreadsheet (**Enter** or a double-click on the chart),
-  or make a chart from a table. Title, legend, value labels, gridlines, a colour per series; the default colours stay
+  or make a chart from a table. Title, legend, value labels (written outside, with a line, when a slice or segment is
+  too small), gridlines, a colour per series; the default colours stay
   readable for colour-blind viewers.
 - 📄 **PDF import.** Bring in the pages of a PDF (Beamer, Keynote, PowerPoint or Google Slides export…) as new slides,
   **editable** (text boxes with their fonts, colours and line breaks, pictures you can move, the rest as the slide

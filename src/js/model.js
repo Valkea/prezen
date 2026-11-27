@@ -242,7 +242,7 @@
     { id: 'text', name: 'Text format' }, { id: 'look', name: 'Appearance' }, { id: 'anim', name: 'Animation' },
   ];
   const LOOK_KEYS = { text: [], shape: ['fill', 'fill2', 'gangle', 'stroke', 'sw', 'dash', 'radius'], image: ['radius', 'bw', 'bc', 'filters'], icon: ['color', 'sw'], group: [],
-    table: ['header', 'hfill', 'hcolor', 'fill', 'band', 'stroke', 'sw'], chart: ['kind', 'horiz', 'stack', 'area', 'dots', 'donut', 'legend', 'values', 'grid', 'colors'] };
+    table: ['header', 'hfill', 'hcolor', 'fill', 'band', 'stroke', 'sw'], chart: ['kind', 'horiz', 'stack', 'area', 'dots', 'donut', 'legend', 'values', 'callouts', 'grid', 'colors'] };
   const CONTENT_KEYS = ['id', 'html', 'src', 'svg', 'name', 'alt', 'crop', 'link', 'locked', 'els', 'cells', 'labels', 'series', 'links', 'title'];
 
   /** What "Copy properties" keeps of an element: everything but its content. */
@@ -389,7 +389,7 @@
           [B, t('Savings'), 1000], [B, t('Leisure'), 800]].map(([from, to, value]) => ({ from, to, value }));
       }
       return base('chart', Object.assign({ kind: 'bar', horiz: false, stack: false, area: false, dots: true, donut: false, title: '', legend: 'bottom',
-        values: false, grid: true, colors: [], labels: [], series: [], links: [] }, sample, o, {
+        values: false, callouts: true, grid: true, colors: [], labels: [], series: [], links: [] }, sample, o, {
         style: styleOf(doc, o, { size: Math.round((doc.h || 1080) * 0.022), align: 'center' }),
       }));
     },
@@ -884,7 +884,7 @@
   function normChart(el, e, theme) {
     el.kind = PZ.CHART_KINDS.includes(e.kind) ? e.kind : 'bar';
     el.horiz = !!e.horiz; el.stack = !!e.stack; el.area = !!e.area; el.dots = e.dots !== false; el.donut = !!e.donut;
-    el.values = !!e.values; el.grid = e.grid !== false;
+    el.values = !!e.values; el.callouts = e.callouts !== false; el.grid = e.grid !== false;
     el.legend = LEGENDS.includes(e.legend) ? e.legend : 'bottom';
     el.title = S(e.title, '', 200);
     const raw = Array.isArray(e.series) ? e.series.filter((s) => s && typeof s === 'object').slice(0, PZ.CHART_MAX.series) : [];

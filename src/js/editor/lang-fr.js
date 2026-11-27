@@ -1010,6 +1010,8 @@
     'Points on lines': 'Points des courbes',
     'Chart title': 'Titre du graphique',
     'Value labels': 'Étiquettes de valeurs',
+    'Labels outside': 'Étiquettes à l’extérieur',
+    'Outside when too small': 'À l’extérieur si trop petit',
     'Chart colour': 'Couleur du graphique',
     'Chart colours': 'Couleurs du graphique',
     'Chart text': 'Texte du graphique',
