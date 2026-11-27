@@ -98,6 +98,8 @@ body.pz-editor-body { margin: 0; background: var(--bg); color: var(--text); font
 .ed-slide-host { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
 .ed-slide-host .pz-el { cursor: move; }
 .ed-slide-host .pz-el:hover { outline: calc(1.5px / var(--k, 1)) solid color-mix(in srgb, var(--sel) 60%, transparent); }
+.ed-slide-host .pz-group .pz-el:hover { outline: none; } /* a group is picked as a whole (double-click reaches its elements) */
+.ed-slide-host .pz-group .pz-el { cursor: inherit; }
 .ed-slide-host .ed-editing-el, .ed-slide-host .ed-editing-el:hover { outline: none; cursor: text; }
 .ed-slide-host .pz-text[contenteditable='true'] { cursor: text; user-select: text; -webkit-user-select: text; caret-color: currentColor; }
 .ed-slide-host .pz-text.pz-empty::before { content: var(--pz-ph-text, 'Type your text'); opacity: 0.35; }
@@ -440,3 +442,5 @@ body.pz-editor-body { margin: 0; background: var(--bg); color: var(--text); font
   .st-right { overflow: visible; }
   .st-list { max-height: 40vh; }
 }
+.ed-member { position: absolute; outline: 1px dashed color-mix(in srgb, var(--sel) 55%, transparent); transform-origin: 50% 50%; pointer-events: none; }
+.ed-frame.ed-outer { box-shadow: 0 0 0 1px color-mix(in srgb, var(--sel) 55%, transparent); }

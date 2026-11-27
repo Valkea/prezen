@@ -397,3 +397,127 @@ test('copy to all slides puts the same element at the same place on every other 
   assert.equal(a.els.length, 1, 'source slide untouched');
   assert.equal(PZ.copyToAllSlides(d, a, [logo]), 0, 'already everywhere');
 });
+
+// ---------------------------------------------------------------- groups
+function groupDeck() {
+  const d = PZ.newDoc();
+  const s = d.slides[0];
+  s.els = [
+    PZ.make.shape(d, { x: 100, y: 100, w: 200, h: 100 }),
+    PZ.make.text(d, { x: 400, y: 300, w: 300, h: 80, html: 'Hi', ts: 'body', anim: { effect: 'fade-in', trigger: 'click', duration: 600, delay: 0, easing: '', order: 2 } }),
+    PZ.make.icon(d, { x: 800, y: 800, w: 50, h: 50, rot: 30, anim: { effect: 'zoom-in', trigger: 'click', duration: 600, delay: 0, easing: '', order: 1 } }),
+  ];
+  return d;
+}
+
+test('grouping puts elements in a box that fits them, in the stack place of the topmost', () => {
+  const d = groupDeck(), s = d.slides[0];
+  const [a, b, c] = s.els;
+  const g = PZ.groupEls(d, s, [a, b]);
+  assert.equal(s.els.length, 2);
+  assert.equal(s.els[0], g);
+  assert.equal(s.els[1], c);
+  assert.deepEqual([g.x, g.y, g.w, g.h], [100, 100, 600, 280]);
+  assert.deepEqual(g.els.map((e) => [e.x, e.y]), [[0, 0], [300, 200]]);
+  assert.equal(g.anim.effect, 'fade-in', 'the group plays the animation of its elements');
+  assert.ok(g.els.every((e) => e.anim === null));
+  assert.equal(PZ.groupEls(d, s, [c]), null, 'one element is not a group');
+});
+
+test('ungrouping a turned group puts the elements where they showed, turned with it', () => {
+  const d = groupDeck(), s = d.slides[0];
+  const [a, b] = s.els;
+  const before = [a, b].map((e) => ({ cx: e.x + e.w / 2, cy: e.y + e.h / 2 }));
+  const g = PZ.groupEls(d, s, [a, b]);
+  g.rot = 90; g.opacity = 0.5;
+  const out = PZ.ungroup(s, g);
+  assert.equal(s.els.length, 3);
+  assert.deepEqual(out.map((e) => e.rot), [90, 90]);
+  assert.deepEqual(out.map((e) => e.opacity), [0.5, 0.5]);
+  // rotated a quarter turn around the group centre (400, 240)
+  const rot = (p) => ({ cx: 400 - (p.cy - 240), cy: 240 + (p.cx - 400) });
+  out.forEach((e, i) => {
+    const want = rot(before[i]);
+    assert.ok(Math.abs(e.x + e.w / 2 - want.cx) < 0.01 && Math.abs(e.y + e.h / 2 - want.cy) < 0.01);
+  });
+  assert.equal(out[0].anim.trigger, 'click');
+  assert.equal(out[1].anim.trigger, 'with', 'the group animation plays on all of them at once');
+});
+
+test('groups survive normalisation, nested, and empty groups are dropped', () => {
+  const d = groupDeck(), s = d.slides[0];
+  const g = PZ.groupEls(d, s, s.els.slice(0, 2));
+  const outer = PZ.groupEls(d, s, [g, s.els[1]]);
+  s.els.push({ type: 'group', id: 'empty', x: 0, y: 0, w: 10, h: 10, els: [{ type: 'nope' }] });
+  const n = PZ.normalizeDoc(plain(d));
+  assert.equal(n.slides[0].els.length, 1);
+  assert.deepEqual(plain(n.slides[0].els[0]), plain(outer));
+  assert.equal(n.slides[0].els[0].els[0].els.length, 2);
+  // too deep: cut
+  let deep = { type: 'text', html: 'x', x: 0, y: 0, w: 10, h: 10 };
+  for (let i = 0; i < 20; i++) deep = { type: 'group', x: 0, y: 0, w: 10, h: 10, els: [deep] };
+  assert.equal(PZ.normalizeSlide({ els: [deep] }, d.theme).els.length, 0);
+});
+
+test('copies of groups get fresh ids inside, and image refs reach into groups', () => {
+  const d = groupDeck(), s = d.slides[0];
+  s.els.push(PZ.make.image(d, { x: 0, y: 0, w: 10, h: 10, src: PZ.addAsset(d, 'data:image/png;base64,AAAA') }));
+  const g = PZ.groupEls(d, s, s.els.slice());
+  const c = PZ.reId(g);
+  const ids = (e) => [e.id].concat(e.els ? e.els.flatMap(ids) : []);
+  assert.equal(new Set(ids(g).concat(ids(c))).size, ids(g).length * 2);
+  const sc = PZ.reId(s);
+  assert.notEqual(sc.els[0].els[0].id, g.els[0].id);
+  assert.equal(PZ.imageRefs(d).length, 1);
+  PZ.gcAssets(d);
+  assert.equal(Object.keys(d.assets).length, 1, 'a picture inside a group keeps its asset');
+});
+
+test('copy to all slides adds a group once', () => {
+  const d = groupDeck();
+  d.slides.push(PZ.newSlide(d, 'blank'));
+  const s = d.slides[0];
+  const g = PZ.groupEls(d, s, s.els.slice(0, 2));
+  assert.equal(PZ.copyToAllSlides(d, s, [g]), 1);
+  assert.equal(PZ.copyToAllSlides(d, s, [g]), 0);
+});
+
+test('resizing a group scales its elements; an even resize scales their text too', () => {
+  const d = groupDeck(), s = d.slides[0];
+  const g = PZ.groupEls(d, s, s.els.slice(0, 2));
+  const t0 = g.els[1].style.size;
+  PZ.resizeGroup(g, 1200, 280);
+  assert.deepEqual(g.els.map((e) => [e.x, e.w]), [[0, 400], [600, 600]]);
+  assert.equal(g.els[1].style.size, t0);
+  assert.equal(g.els[1].ts, 'body');
+  PZ.resizeGroup(g, 600, 140, 0.5);
+  assert.equal(g.els[1].style.size, t0 / 2);
+  assert.equal(g.els[1].ts, undefined, 'no longer the size of its style');
+});
+
+test('a group box follows its elements without moving them on the slide', () => {
+  const d = groupDeck(), s = d.slides[0];
+  const g = PZ.groupEls(d, s, s.els.slice(0, 2));
+  g.rot = 90;
+  const at = (id) => PZ.slideBox(s.els, id);
+  const before = g.els.map((e) => at(e.id));
+  g.els[1].h += 100; // a text grew
+  const grown = at(g.els[1].id);
+  assert.ok(PZ.fitGroup(g));
+  assert.equal(g.h, 380);
+  assert.deepEqual(plain(at(g.els[0].id)), plain(before[0]));
+  const now = at(g.els[1].id);
+  assert.ok(Math.abs(now.x - grown.x) < 0.01 && Math.abs(now.y - grown.y) < 0.01);
+  assert.equal(PZ.fitGroup(g), false);
+});
+
+test('removing an element from a group: a group of one is no group', () => {
+  const d = groupDeck(), s = d.slides[0];
+  const [a, b] = s.els;
+  const g = PZ.groupEls(d, s, [a, b]);
+  PZ.removeEls(s, new Set([b.id]));
+  assert.equal(s.els.length, 2);
+  assert.equal(s.els[0], a);
+  assert.deepEqual([a.x, a.y], [100, 100]);
+  assert.ok(!s.els.includes(g));
+});

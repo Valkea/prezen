@@ -125,6 +125,18 @@
   };
 
   function nodeOf(id) { return host.querySelector(`.pz-el[data-id="${CSS.escape(id)}"]`); }
+  /** The slide-level element node under a pointer target (a group, not the element inside it). */
+  function topNode(target) {
+    let n = target.closest('.pz-el');
+    for (let up = n && n.parentElement.closest('.pz-el'); up; up = up.parentElement.closest('.pz-el')) n = up;
+    return n;
+  }
+  /** Put the node of el (and of the elements of a group) where el says. */
+  function placeDeep(el) {
+    const n = nodeOf(el.id);
+    if (n) PZ.placeElement(n, el);
+    if (el.type === 'group') el.els.forEach(placeDeep);
+  }
 
   /** Text boxes with autoH follow their content height. */
   function contentHeight(node) {
@@ -142,7 +154,9 @@
   }
   function fitTexts() {
     let changed = false;
-    E.slide().els.forEach((el) => { if (fitText(el)) changed = true; });
+    const s = E.slide();
+    s.els.forEach((top) => PZ.walkEl(top, (el) => { if (fitText(el)) changed = true; }));
+    if (PZ.fitGroups(s)) { changed = true; s.els.forEach(placeDeep); } // a group's box follows its texts
     if (changed) { S.renderOverlay(); E.refresh('thumb'); }
   }
 
@@ -159,12 +173,21 @@
     }
     const els = E.selected();
     const single = els.length === 1 ? els[0] : null;
+    const inner = E.innerEl();
+    const box = (b, cls) => {
+      const f = h('div', { class: cls, style: { left: b.x * k + 'px', top: b.y * k + 'px', width: b.w * k + 'px', height: b.h * k + 'px' } });
+      if (b.rot) f.style.transform = `rotate(${b.rot}deg)`;
+      return f;
+    };
     for (const el of els) {
-      const f = h('div', { class: 'ed-frame' + (el.locked ? ' ed-locked' : '') + (E.editing && E.editing.id === el.id ? ' ed-editing' : '') });
+      // the elements of a group: light frames, the one picked inside it (double-click) a full one
+      if (el.type === 'group') el.els.forEach((c) => { if (!inner || c.id !== inner.id) overlay.appendChild(box(PZ.slideBox(E.slide().els, c.id), 'ed-member')); });
+      if (inner && el === single) overlay.appendChild(box(PZ.slideBox(E.slide().els, inner.id), 'ed-frame ed-inner' + (E.editing && E.editing.id === inner.id ? ' ed-editing' : '')));
+      const f = h('div', { class: 'ed-frame' + (el.locked ? ' ed-locked' : '') + (inner ? ' ed-outer' : '') + (E.editing && E.editing.id === el.id ? ' ed-editing' : '') });
       f.style.left = el.x * k + 'px'; f.style.top = el.y * k + 'px';
       f.style.width = el.w * k + 'px'; f.style.height = el.h * k + 'px';
       if (el.rot) f.style.transform = `rotate(${el.rot}deg)`;
-      if (single && !el.locked && !E.editing) {
+      if (single && !el.locked && !E.editing && !inner) {
         const isLine = el.type === 'shape' && PZ.SHAPES[el.shape] && PZ.SHAPES[el.shape].line;
         for (const hd of HANDLES) {
           if (isLine && hd !== 'e' && hd !== 'w') continue;
@@ -216,7 +239,7 @@
       if (n && n.dataset.id === E.editing.id) return; // caret placement inside the text being edited
       S.endEdit();
     }
-    const node = e.target.closest('.pz-el');
+    const node = topNode(e.target);
     const el = node && E.find(node.dataset.id);
     if (el) {
       e.preventDefault();
@@ -224,7 +247,7 @@
         E.select(E.sel.includes(el.id) ? E.sel.filter((i) => i !== el.id) : E.sel.concat(el.id));
         return;
       }
-      if (!E.sel.includes(el.id)) E.select([el.id]);
+      if (!E.sel.includes(el.id) || E.inner) E.select([el.id]); // a click on a group leaves the element picked inside it
       if (!el.locked) startMove(e);
     } else {
       e.preventDefault();
@@ -310,7 +333,9 @@
     const [sx, sy] = DIRS[hd];
     const th = (el.rot * Math.PI) / 180, cos = Math.cos(th), sin = Math.sin(th);
     const cx0 = o.x + o.w / 2, cy0 = o.y + o.h / 2;
-    const keepRatio = (ev) => (sx && sy) && (ev.shiftKey !== (el.type === 'image' || el.type === 'icon'));
+    const keepRatio = (ev) => (sx && sy) && (ev.shiftKey !== (el.type === 'image' || el.type === 'icon' || el.type === 'group'));
+    // a group's elements follow from their place at the start; an even resize (corner) also scales their text and borders
+    const inside = el.type === 'group' ? PZ.clone(el.els) : null;
     let node = nodeOf(el.id);
     const targets = snapTargets(new Set([el.id]));
     const home = homeOf([el]);
@@ -333,6 +358,7 @@
       const axw = cx0 + ax * cos - ay * sin, ayw = cy0 + ax * sin + ay * cos;
       const bx = (sx * w) / 2, by = (sy * hh) / 2;
       const cx = axw + bx * cos - by * sin, cy = ayw + bx * sin + by * cos;
+      if (inside) { el.els = PZ.clone(inside); el.w = o.w; el.h = o.h; PZ.resizeGroup(el, Math.round(w), Math.round(hh), keepRatio(ev) ? Math.round(w) / o.w : 1); }
       el.w = Math.round(w); el.h = Math.round(hh);
       el.x = Math.round(cx - w / 2); el.y = Math.round(cy - hh / 2);
       if (el.type === 'text' && sy) el.autoH = false;
@@ -342,6 +368,7 @@
       S.renderOverlay(guides);
     }, () => {
       const fin = { x: el.x, y: el.y, w: el.w, h: el.h, autoH: el.autoH };
+      if (inside) { fin.els = el.els; el.els = inside; }
       Object.assign(el, { x: o.x, y: o.y, w: o.w, h: o.h, autoH: o.autoH });
       if (fin.w === o.w && fin.h === o.h && fin.x === o.x && fin.y === o.y) { S.render(); return; }
       E.commit('Resize', () => Object.assign(el, fin), { refresh: 'stage thumb inspector' });
@@ -389,7 +416,7 @@
   function onDbl(e) {
     if (e.target.closest('.ed-crop-bar')) return;
     if (e.target.closest('.ed-crop')) { S.endCrop(); return; }
-    const node = e.target.closest('.pz-el');
+    const node = topNode(e.target);
     const el = node && E.find(node.dataset.id);
     if (!el) {
       const p = toLogical(e);
@@ -398,6 +425,13 @@
       return;
     }
     if (el.locked) return;
+    if (el.type === 'group') { // reach the element under the pointer: type in it, or show its own properties
+      const leaf = E.findDeep(e.target.closest('.pz-el').dataset.id);
+      if (!leaf || leaf === el) return;
+      if (leaf.type === 'text' || leaf.type === 'shape') S.startEdit(leaf.id, false, e);
+      else E.select([el.id], { inner: leaf.id });
+      return;
+    }
     if (el.type === 'text' || el.type === 'shape') S.startEdit(el.id, false, e);
     else if (el.type === 'image' && el.src) S.startCrop(el.id);
     else if (el.type === 'image') replaceImage(el);
@@ -410,12 +444,13 @@
 
   function onContext(e) {
     e.preventDefault();
-    const node = e.target.closest('.pz-el');
+    const node = topNode(e.target);
     const el = node && E.find(node.dataset.id);
     if (el && !E.sel.includes(el.id)) E.select([el.id]);
     const at = { x: e.clientX, y: e.clientY };
     const has = E.sel.length > 0;
     const one = E.one();
+    const groups = E.selected().some((x) => x.type === 'group');
     PZ.ui.menu(stage, [
       has ? { label: t('Cut'), icon: 'x', kbd: 'Ctrl+X', run: () => E.cutSel() } : null,
       has ? { label: t('Copy'), icon: 'copy', kbd: 'Ctrl+C', run: () => E.copySel() } : null,
@@ -423,6 +458,9 @@
       has ? { label: t('Duplicate'), icon: 'copy', kbd: 'Ctrl+D', run: () => E.duplicateSel() } : null,
       has ? { label: t('Copy to all slides'), icon: 'layers', disabled: E.doc.slides.length < 2, run: () => E.copyToAllSlides() } : null,
       has ? '-' : null,
+      E.sel.length > 1 ? { label: t('Group elements'), icon: 'group', kbd: 'Ctrl+G', run: () => E.group() } : null,
+      groups ? { label: t('Ungroup'), icon: 'ungroup', kbd: 'Ctrl+Shift+G', run: () => E.ungroup() } : null,
+      E.sel.length > 1 || groups ? '-' : null,
       one ? { label: t('Copy properties'), icon: 'brush', kbd: E.PROPS_KEYS.copy, run: () => E.copyProps() } : null,
       has ? { label: t('Paste properties…'), icon: 'paste', kbd: E.PROPS_KEYS.paste, disabled: !E.props(), run: () => PZ.edInspector.pasteProps(stage, at) } : null,
       has ? '-' : null,
@@ -614,10 +652,12 @@
 
   // ---------------------------------------------------------------- text editing
   S.startEdit = function (id, selectAll, ev) {
-    const el = E.find(id);
+    const el = E.findDeep(id);
     if (!el || el.locked || (el.type !== 'text' && el.type !== 'shape')) return;
     if (E.editing) S.endEdit();
-    E.sel = [id];
+    const top = PZ.elPath(E.slide().els, id)[0]; // a text inside a group: the group stays selected
+    E.sel = [top.id];
+    E.inner = top === el ? null : id;
     const wrap = nodeOf(id);
     const node = wrap && wrap.querySelector('.pz-text');
     if (!node) return;
@@ -642,8 +682,12 @@
   function onInput() {
     const ed = E.editing;
     if (!ed) return;
-    const el = E.find(ed.id);
-    if (el && fitText(el, ed.wrap)) S.renderOverlay();
+    const el = E.findDeep(ed.id);
+    if (el && fitText(el, ed.wrap)) {
+      const s = E.slide();
+      if (PZ.fitGroups(s)) s.els.forEach(placeDeep); // a text inside a group: the group grows with it
+      S.renderOverlay();
+    }
   }
   function onEditKey(e) {
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); S.endEdit(); return; }
@@ -668,14 +712,14 @@
     ed.node.removeEventListener('keydown', onEditKey);
     ed.node.removeEventListener('paste', onEditPaste);
     ed.node.contentEditable = 'false';
-    const el = E.find(ed.id);
+    const el = E.findDeep(ed.id);
     dropEchoedStyle(ed.node);
     let html = PZ.sanitizeHtml(ed.node.innerHTML).replace(/^(<br>)+$/, '');
     if (!PZ.htmlToText(html).trim() && !/<li/.test(html)) html = '';
     const sel = window.getSelection();
     if (sel.rangeCount && ed.node.contains(sel.anchorNode)) sel.removeAllRanges();
     if (!el) { S.render(); return; }
-    if (el.type === 'text' && !html) { E.commit('Delete empty text', (d, s) => { s.els = s.els.filter((x) => x.id !== el.id); }); E.sel = []; return; }
+    if (el.type === 'text' && !html) { E.commit('Delete empty text', (d, s) => PZ.removeEls(s, new Set([el.id]))); E.sel = []; E.inner = null; return; }
     if (html !== el.html || el.h !== Math.round(el.h)) E.commit('Edit text', () => { el.html = html; }, { refresh: 'stage thumb inspector' });
     else E.refresh('stage inspector');
   };

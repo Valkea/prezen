@@ -6,7 +6,7 @@
   const ALT = PZ.isMac ? '⌥' : 'Alt+';
 
   const E = (PZ.ed = {
-    doc: null, cur: 0, sel: [], undoStack: [], redoStack: [], editing: null, clipboard: null, propClip: null,
+    doc: null, cur: 0, sel: [], inner: null, undoStack: [], redoStack: [], editing: null, clipboard: null, propClip: null,
     fileHandle: null, fileName: '', mode: 'browser', dirty: false, zoom: 'fit', saveState: '', isSample: false,
   });
   /** Shortcuts of "Copy / Paste properties", as shown in menus and tooltips. */
@@ -17,6 +17,14 @@
   E.find = (id) => E.slide().els.find((e) => e.id === id);
   E.selected = () => E.sel.map(E.find).filter(Boolean);
   E.one = () => (E.sel.length === 1 ? E.find(E.sel[0]) : null);
+  /** An element of the current slide, also inside a group. */
+  E.findDeep = (id) => PZ.findEl(E.slide().els, id);
+  /** E.inner: the element of the selected group picked by a double-click (its own properties show, its text can be
+   * edited); the group stays the selection, so moving, resizing… still act on the whole group. */
+  E.innerEl = function () {
+    const g = E.inner && E.one();
+    return g && g.type === 'group' ? PZ.findEl(g.els, E.inner) : null;
+  };
 
   function snap() { return JSON.stringify(E.doc, function (k, v) { return k === 'assets' && this === E.doc ? undefined : v; }); }
   function restore(s) { const assets = E.doc.assets; E.doc = JSON.parse(s); E.doc.assets = assets; }
@@ -46,6 +54,7 @@
     E.isSample = false;
     E.cur = PZ.clamp(E.cur, 0, E.doc.slides.length - 1);
     E.sel = E.sel.filter((id) => E.find(id));
+    if (!E.innerEl()) E.inner = null;
     E.setDirty(true);
     E.refresh(parts);
     E.autosave();
@@ -57,7 +66,7 @@
     if (!u) return;
     E.redoStack.push({ label: u.label, before: snap(), cur: E.cur, sel: E.sel.slice() });
     restore(u.before);
-    E.cur = u.cur; E.sel = u.sel;
+    E.cur = u.cur; E.sel = u.sel; E.inner = null;
     E.changed();
     PZ.toast(t('Undo: {label}', { label: t(u.label) }), { timeout: 1200 });
   };
@@ -66,7 +75,7 @@
     if (!r) return;
     E.undoStack.push({ label: r.label, before: snap(), cur: E.cur, sel: E.sel.slice(), t: 0 });
     restore(r.before);
-    E.cur = r.cur; E.sel = r.sel;
+    E.cur = r.cur; E.sel = r.sel; E.inner = null;
     E.changed();
   };
 
@@ -89,12 +98,14 @@
   E.select = function (ids, o) {
     if (E.editing && !(o && o.keepEditing)) PZ.edStage.endEdit();
     E.sel = ids.filter((id) => E.find(id));
+    E.inner = (o && o.inner) || null;
+    if (!E.innerEl()) E.inner = null;
     E.refresh('overlay inspector');
   };
   E.goSlide = function (i) {
     if (E.editing) PZ.edStage.endEdit();
     if (i < 0 || i >= E.doc.slides.length) return;
-    E.cur = i; E.sel = [];
+    E.cur = i; E.sel = []; E.inner = null;
     E.refresh('stage inspector status');
     PZ.edSlides.markCurrent();
   };
@@ -238,6 +249,13 @@
   };
 
   E.deleteSel = function () {
+    const inner = E.innerEl();
+    if (inner) { // the element picked inside the group, not the whole group
+      const g = E.one();
+      E.update('Delete', (d, s) => PZ.removeEls(s, new Set([inner.id])));
+      E.select(E.find(g.id) ? [g.id] : []);
+      return;
+    }
     const ids = new Set(E.selected().filter((e) => !e.locked).map((e) => e.id));
     if (!ids.size) return;
     E.commit('Delete', (d, s) => { s.els = s.els.filter((e) => !ids.has(e.id)); });
@@ -250,6 +268,29 @@
     E.commit('Duplicate', (d, s) => s.els.push(...copies));
     E.select(copies.map((c) => c.id));
   };
+  /** Make one element of the selected ones: it moves, resizes, turns and animates as a whole. */
+  E.group = function () {
+    const els = E.selected();
+    if (els.length < 2) { PZ.toast(t('Select at least two elements to group them.')); return; }
+    const animated = els.filter((e) => e.anim).length;
+    let g = null;
+    E.update('Group elements', (d, s) => {
+      g = PZ.groupEls(d, s, els);
+      if (g) g.locked = els.every((e) => e.locked);
+    });
+    if (!g) return;
+    E.select([g.id]);
+    if (animated > 1) PZ.toast(t('The group plays the first animation of its elements: their other animations were removed.'), { timeout: 4500 });
+  };
+  /** Put the elements of the selected groups back on the slide, each on its own. */
+  E.ungroup = function () {
+    const groups = E.selected().filter((e) => e.type === 'group');
+    if (!groups.length) return;
+    let ids = [];
+    E.update('Ungroup', (d, s) => { ids = groups.flatMap((g) => PZ.ungroup(s, g)).map((e) => e.id); });
+    E.select(ids);
+  };
+
   /** Put a copy of the selection on every other slide, at the same place, with the same look. */
   E.copyToAllSlides = function () {
     const els = E.selected();
@@ -270,7 +311,7 @@
     const els = E.selected();
     if (!els.length) return false;
     E.clipboard = { els: PZ.clone(els), assets: {}, text: 'prezen:' + Date.now() };
-    els.forEach((e) => { if (e.src && e.src.startsWith('asset:')) E.clipboard.assets[e.src.slice(6)] = E.doc.assets[e.src.slice(6)]; });
+    els.forEach((top) => PZ.walkEl(top, (e) => { if (e.src && e.src.startsWith('asset:')) E.clipboard.assets[e.src.slice(6)] = E.doc.assets[e.src.slice(6)]; }));
     try { localStorage.setItem('prezen:clip', JSON.stringify(E.clipboard)); } catch (e) { // large images: memory only, drop the older copy
       try { localStorage.removeItem('prezen:clip'); } catch (err) { /* ignore */ }
     }
@@ -284,7 +325,7 @@
     if (!clip || !clip.els) return false;
     const same = clip.els.every((c) => E.find(c.id));
     const copies = clip.els.map((c) => PZ.normalizeEl(Object.assign(PZ.reId(c), same ? { x: c.x + 30, y: c.y + 30 } : {}), E.doc.theme)).filter(Boolean);
-    copies.forEach((c) => { if (c.ts && PZ.textStyleModified(E.doc, c)) delete c.ts; }); // from another deck, or the style changed since the copy
+    copies.forEach((top) => PZ.walkEl(top, (c) => { if (c.ts && PZ.textStyleModified(E.doc, c)) delete c.ts; })); // from another deck, or the style changed since the copy
     E.commit('Paste', (d, s) => { Object.assign(d.assets, clip.assets || {}); s.els.push(...copies); });
     E.select(copies.map((c) => c.id));
     return true;
@@ -602,6 +643,7 @@
       return;
     }
     if (mod && /^[cxv]$/i.test(k)) return; // handled by the copy / cut / paste events (they can carry images and text)
+    if (mod && e.code === 'KeyG') { e.preventDefault(); if (e.shiftKey) E.ungroup(); else E.group(); return; }
     if (mod && k === ']') { e.preventDefault(); E.zorder(e.shiftKey ? 'front' : 'forward'); return; }
     if (mod && k === '[') { e.preventDefault(); E.zorder(e.shiftKey ? 'back' : 'backward'); return; }
     if (k === 'Delete' || k === 'Backspace') {
@@ -609,7 +651,7 @@
       return;
     }
     if (PZ.edStage.cropping() && (k === 'Escape' || k === 'Enter')) { e.preventDefault(); PZ.edStage.endCrop(); return; }
-    if (k === 'Escape') { E.select([]); return; }
+    if (k === 'Escape') { E.select(E.inner ? E.sel : []); return; } // inside a group: back to the whole group
     if (k.startsWith('Arrow') && E.sel.length) {
       e.preventDefault();
       const d = e.shiftKey ? 10 : 1;

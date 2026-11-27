@@ -172,7 +172,7 @@
   // fonts of this computer used in the deck (e.g. from an imported PDF) come first, so the pickers can show them
   const fontOptions = () => {
     const own = new Set();
-    E.doc.slides.forEach((s) => s.els.forEach((el) => { if (el.style && el.style.font && !PZ.font(el.style.font)) own.add(el.style.font); }));
+    PZ.eachEl(E.doc, (el) => { if (el.style && el.style.font && !PZ.font(el.style.font)) own.add(el.style.font); });
     return (own.size ? [{ group: t('In this presentation'), options: Array.from(own).sort().map((n) => ({ value: n, label: n })) }] : []).concat(fontOptionsBase());
   };
   const fontOptionsBase = () => [
@@ -242,8 +242,11 @@
     const scroll = pane.scrollTop;
     pane.textContent = '';
     const els = E.selected();
-    if (styleNote && !(els.length === 1 && els[0].id === styleNote.id)) styleNote = null;
+    const inner = E.innerEl(); // an element picked inside the selected group
+    const shown = inner || els[0];
+    if (styleNote && !(els.length === 1 && shown.id === styleNote.id)) styleNote = null;
     if (!els.length) slidePanel();
+    else if (inner) innerPanel(inner, els[0]);
     else if (els.length === 1) elementPanel(els[0]);
     else multiPanel(els);
     ui.openFirst(pane);
@@ -339,6 +342,7 @@
     if (el.type === 'text') return t('Text');
     if (el.type === 'icon') return t('Icon') + ' ' + (el.name || '');
     if (el.type === 'shape') return t((PZ.SHAPES[el.shape] || {}).name || 'Shape');
+    if (el.type === 'group') return t('Group');
     return t('Image');
   }
 
@@ -375,22 +379,44 @@
   }
 
   // ---------------------------------------------------------------- element
+  const typeName = (el) => ({ text: t('Text'), image: t('Image'), shape: t((PZ.SHAPES[el.shape] || {}).name || 'Shape'), icon: t('Icon'), group: t('Group') })[el.type];
+  // the box shadow is part of the element's look: it lives in its main style section
+  const withShadow = (el, body) => { body.appendChild(ui.row(t('Shadow'), ui.select(el.shadow, Object.entries(PZ.SHADOWS).filter(([k2]) => k2 !== 'text').map(([k2, v]) => ({ value: k2, label: t(v.name) })), set('Shadow', (v) => { el.shadow = v; })))); return body; };
+  /** The sections of an element's own look: text, shape, picture or icon. */
+  function lookSections(el) {
+    if (el.type === 'text') pane.appendChild(ui.section('Text', withShadow(el, textControls(el, true)), { open: true }));
+    if (el.type === 'shape') { pane.appendChild(ui.section('Shape', withShadow(el, shapeControls(el)), { open: true })); pane.appendChild(ui.section('Text in shape', textControls(el, false), { open: true })); }
+    if (el.type === 'image') pane.appendChild(ui.section('Image', withShadow(el, imageControls(el)), { open: true }));
+    if (el.type === 'icon') pane.appendChild(ui.section('Icon', withShadow(el, iconControls(el)), { open: true }));
+    if (el.type === 'group') {
+      pane.appendChild(ui.section('Group', withShadow(el, h('div', null,
+        h('p', { class: 'ed-hint', text: t('Moves, resizes, turns and animates its {n} elements as one. Double-click one of them to change it or edit its text.', { n: el.els.length }) }),
+        h('div', { class: 'ui-btn-row' }, h('button', { class: 'ui-btn ui-small', onClick: () => E.ungroup() }, PZ.icon('ungroup'), h('span', { text: t('Ungroup') }))))), { open: true }));
+    }
+  }
+
+  /** An element picked inside a group (double-click): its look and text; the group keeps its place, size and animation. */
+  function innerPanel(el, g) {
+    head(typeName(el), [
+      ui.iconBtn('group', t('Select the whole group (Esc)'), () => E.select([g.id])),
+      ui.iconBtn('trash', t('Delete (Del)'), () => E.deleteSel()),
+    ]);
+    pane.appendChild(h('p', { class: 'ed-hint ed-inner-note', text: t('In a group: it moves and animates with the group. Ungroup it to place it on its own.') }));
+    lookSections(el);
+    pane.appendChild(ui.section('Appearance', ui.row(t('Opacity'), ui.slider(Math.round(el.opacity * 100), set('Opacity', (v) => { el.opacity = v / 100; }), { min: 0, max: 100, fmt: (v) => v + '%' })), { open: true }));
+  }
+
   function elementPanel(el) {
-    const names = { text: t('Text'), image: t('Image'), shape: t((PZ.SHAPES[el.shape] || {}).name || 'Shape'), icon: t('Icon') };
-    head(names[el.type], [
+    head(typeName(el), [
+      el.type === 'group' ? ui.iconBtn('ungroup', t('Ungroup ({key})', { key: 'Ctrl+Shift+G' }), () => E.ungroup()) : null,
       ui.iconBtn(el.locked ? 'lock' : 'unlock', el.locked ? t('Unlock') : t('Lock position'), () => E.commit('Lock', () => { el.locked = !el.locked; }), { on: el.locked }),
       ui.iconBtn('brush', t('Copy properties ({key})', { key: E.PROPS_KEYS.copy }), () => E.copyProps()),
       pastePropsBtn(),
       ui.iconBtn('copy', t('Duplicate (Ctrl+D)'), () => E.duplicateSel()),
       ui.iconBtn('layers', t('Copy to all slides'), () => E.copyToAllSlides()),
       ui.iconBtn('trash', t('Delete (Del)'), () => E.deleteSel()),
-    ]);
-    // the box shadow is part of the element's look: it lives in its main style section
-    const withShadow = (body) => { body.appendChild(ui.row(t('Shadow'), ui.select(el.shadow, Object.entries(PZ.SHADOWS).filter(([k2]) => k2 !== 'text').map(([k2, v]) => ({ value: k2, label: t(v.name) })), set('Shadow', (v) => { el.shadow = v; })))); return body; };
-    if (el.type === 'text') pane.appendChild(ui.section('Text', withShadow(textControls(el, true)), { open: true }));
-    if (el.type === 'shape') { pane.appendChild(ui.section('Shape', withShadow(shapeControls(el)), { open: true })); pane.appendChild(ui.section('Text in shape', textControls(el, false), { open: true })); }
-    if (el.type === 'image') pane.appendChild(ui.section('Image', withShadow(imageControls(el)), { open: true }));
-    if (el.type === 'icon') pane.appendChild(ui.section('Icon', withShadow(iconControls(el)), { open: true }));
+    ].filter(Boolean));
+    lookSections(el);
     pane.appendChild(ui.section('Position & size', positionControls(el), { open: true }));
     pane.appendChild(ui.section('Animation', animControls(el)));
     animOrderSection();
@@ -557,7 +583,12 @@
   }
 
   function positionControls(el) {
-    const n = (key, label) => ui.number(el[key], set('Position', (v) => { el[key] = Math.round(v); if (key === 'h' && el.type === 'text') el.autoH = false; }), { label, step: 1 });
+    const n = (key, label) => ui.number(el[key], set('Position', (v) => {
+      v = Math.round(v);
+      if (el.type === 'group' && (key === 'w' || key === 'h')) { if (v >= 1) PZ.resizeGroup(el, key === 'w' ? v : el.w, key === 'h' ? v : el.h); return; } // its elements follow
+      el[key] = v;
+      if (key === 'h' && el.type === 'text') el.autoH = false;
+    }), { label, step: 1 });
     return h('div', null,
       h('div', { class: 'ed-grid2' }, n('x', 'X'), n('y', 'Y'), n('w', t('W')), n('h', t('H'))),
       ui.row(t('Rotation'), ui.number(el.rot, set('Rotate', (v) => { el.rot = v % 360; }), { min: -360, max: 360, unit: '°' })),
@@ -621,7 +652,7 @@
     const p = E.props(), els = E.selected();
     if (!p || !els.length) { E.pasteProps(); return; }
     const last = E.propGroups();
-    const from = p.type === 'text' ? (p.ts && E.doc.textStyles[p.ts] ? tsName(p.ts) : t('Text')) : p.type === 'shape' ? t((PZ.SHAPES[p.shape] || {}).name || 'Shape') : t(p.type === 'icon' ? 'Icon' : 'Image');
+    const from = p.type === 'text' ? (p.ts && E.doc.textStyles[p.ts] ? tsName(p.ts) : t('Text')) : p.type === 'shape' ? t((PZ.SHAPES[p.shape] || {}).name || 'Shape') : t(p.type === 'icon' ? 'Icon' : p.type === 'group' ? 'Group' : 'Image');
     const boxes = [];
     const rows = PZ.PROP_GROUPS.map((g) => {
       const ok = els.some((el) => PZ.canPasteProps(p, el, g.id));
@@ -650,7 +681,7 @@
   };
 
   function multiPanel(els) {
-    head(t('{n} elements', { n: els.length }), [pastePropsBtn(), ui.iconBtn('copy', t('Duplicate'), () => E.duplicateSel()), ui.iconBtn('layers', t('Copy to all slides'), () => E.copyToAllSlides()), ui.iconBtn('trash', t('Delete'), () => E.deleteSel())]);
+    head(t('{n} elements', { n: els.length }), [ui.iconBtn('group', t('Group elements ({key})', { key: 'Ctrl+G' }), () => E.group()), pastePropsBtn(), ui.iconBtn('copy', t('Duplicate'), () => E.duplicateSel()), ui.iconBtn('layers', t('Copy to all slides'), () => E.copyToAllSlides()), ui.iconBtn('trash', t('Delete'), () => E.deleteSel())]);
     pane.appendChild(ui.section('Align & distribute', h('div', null,
       ui.row(t('Align'), h('div', { class: 'ui-btn-group' },
         ui.iconBtn('align-left', t('Align left'), () => E.align('left')), ui.iconBtn('align-center', t('Center horizontally'), () => E.align('hcenter')), ui.iconBtn('align-right', t('Align right'), () => E.align('right')),

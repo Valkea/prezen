@@ -871,5 +871,19 @@
     'Text becomes text boxes you can edit and pictures become images you can move. Shapes and backgrounds stay as a picture behind the slide. Fonts missing on this computer are replaced by similar ones: check the layout.': 'Le texte devient des zones de texte modifiables et les images des images déplaçables. Les formes et les fonds restent une image derrière la diapositive. Les polices absentes de cet ordinateur sont remplacées par des polices proches : vérifiez la mise en page.',
     'Each page becomes a picture behind a new slide: exactly like the PDF, but its text cannot be edited. Add text, shapes or animations on top.': 'Chaque page devient une image derrière une nouvelle diapositive : identique au PDF, mais son texte n’est pas modifiable. Ajoutez du texte, des formes ou des animations par-dessus.',
     'In this presentation': 'Dans cette présentation',
+    // groups
+    'Group': 'Groupe',
+    'Group elements': 'Grouper les éléments',
+    'Ungroup': 'Dissocier',
+    'Group elements ({key})': 'Grouper les éléments ({key})',
+    'Ungroup ({key})': 'Dissocier ({key})',
+    'Group / ungroup': 'Grouper / dissocier',
+    'Double-click a group': 'Double-clic sur un groupe',
+    'Pick one of its elements (change it, type in it)': 'Choisir un de ses éléments (le modifier, y écrire)',
+    'Select at least two elements to group them.': 'Sélectionnez au moins deux éléments pour les grouper.',
+    'The group plays the first animation of its elements: their other animations were removed.': 'Le groupe joue la première animation de ses éléments : leurs autres animations ont été retirées.',
+    'Moves, resizes, turns and animates its {n} elements as one. Double-click one of them to change it or edit its text.': 'Déplace, redimensionne, fait pivoter et anime ses {n} éléments comme un seul. Double-cliquez sur l’un d’eux pour le modifier ou changer son texte.',
+    'Select the whole group (Esc)': 'Sélectionner tout le groupe (Échap)',
+    'In a group: it moves and animates with the group. Ungroup it to place it on its own.': 'Dans un groupe : il se déplace et s’anime avec le groupe. Dissociez-le pour le placer seul.',
   });
 })(window.PZ = window.PZ || {});

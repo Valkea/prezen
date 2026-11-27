@@ -5,7 +5,9 @@
  *     assets:{id: dataURL}, password? }
  *   slide:   { id, bg, transition:{effect, duration, easing}, auto, hidden, notes, els:[element] }
  *   bg:      { type: color|gradient|image, color, color2, angle, radial, src, fit, overlay, overlayOpacity, page }
- *   element: { id, type:'text'|'image'|'shape'|'icon', x, y, w, h, rot, opacity, locked, shadow, link, anim, ... }
+ *   element: { id, type:'text'|'image'|'shape'|'icon'|'group', x, y, w, h, rot, opacity, locked, shadow, link, anim, ... }
+ *   group:   { ..., els:[element] }: its elements are placed in the group's own box (x, y from its top-left corner,
+ *            before its rotation) and move, turn, fade and animate with it. The box always fits them (PZ.fitGroup).
  * Coordinates are logical pixels of the slide (1920×1080 for 16:9) whatever the screen size.
  */
 (function (PZ) {
@@ -71,14 +73,14 @@
   /** Font names used anywhere in the doc (element styles and inline font-family in rich text). */
   PZ.usedFonts = function (doc) {
     const set = new Set([doc.theme && doc.theme.font].filter(Boolean));
-    for (const s of doc.slides) for (const el of s.els) {
+    PZ.eachEl(doc, (el) => {
       if (el.style && el.style.font) set.add(el.style.font);
       if (el.html) {
         const re = /font-family:\s*([^;"]+)/gi;
         let m;
         while ((m = re.exec(el.html))) m[1].split(',').forEach((f) => set.add(f.trim().replace(/^['"]|['"]$/g, '').replace(/&quot;/g, '')));
       }
-    }
+    });
     return Array.from(set).filter((n) => FONT_BY_NAME.has(n));
   };
 
@@ -239,8 +241,8 @@
     { id: 'pos', name: 'Position' }, { id: 'size', name: 'Size' }, { id: 'rot', name: 'Rotation' },
     { id: 'text', name: 'Text format' }, { id: 'look', name: 'Appearance' }, { id: 'anim', name: 'Animation' },
   ];
-  const LOOK_KEYS = { text: [], shape: ['fill', 'fill2', 'gangle', 'stroke', 'sw', 'dash', 'radius'], image: ['radius', 'bw', 'bc', 'filters'], icon: ['color', 'sw'] };
-  const CONTENT_KEYS = ['id', 'html', 'src', 'svg', 'name', 'alt', 'crop', 'link', 'locked'];
+  const LOOK_KEYS = { text: [], shape: ['fill', 'fill2', 'gangle', 'stroke', 'sw', 'dash', 'radius'], image: ['radius', 'bw', 'bc', 'filters'], icon: ['color', 'sw'], group: [] };
+  const CONTENT_KEYS = ['id', 'html', 'src', 'svg', 'name', 'alt', 'crop', 'link', 'locked', 'els'];
 
   /** What "Copy properties" keeps of an element: everything but its content. */
   PZ.propsOf = function (el) {
@@ -262,7 +264,8 @@
     const before = JSON.stringify(el);
     const has = (g) => groups.includes(g) && PZ.canPasteProps(p, el, g);
     if (has('pos')) { el.x = p.x; el.y = p.y; }
-    if (has('size')) {
+    if (has('size') && el.type === 'group') PZ.resizeGroup(el, p.w, p.h);
+    else if (has('size')) {
       el.w = p.w; el.h = p.h;
       if (el.type === 'text') el.autoH = p.type === 'text' && p.autoH !== false; // another type gives a fixed height
     }
@@ -296,7 +299,7 @@
    * A slide that already holds an identical copy is skipped, so running it twice adds nothing.
    * Animated copies play after the slide's own animations. Returns the number of slides that got copies. */
   PZ.copyToAllSlides = function (doc, from, els) {
-    const sig = (e) => JSON.stringify(Object.assign({}, e, { id: '', anim: e.anim ? Object.assign({}, e.anim, { order: 0 }) : null }));
+    const sig = (e) => JSON.stringify(Object.assign({}, e, { anim: e.anim ? Object.assign({}, e.anim, { order: 0 }) : null }), (k, v) => (k === 'id' ? '' : v));
     const sigs = els.map(sig);
     const animated = els.filter((e) => e.anim).sort((a, b) => (a.anim.order || 0) - (b.anim.order || 0));
     let n = 0;
@@ -358,6 +361,155 @@
     shape: (doc, o) => base('shape', Object.assign({ shape: 'rect', fill: (doc.theme && doc.theme.accent) || '#5b5bf0', fill2: '', gangle: 135,
       stroke: '', sw: 0, dash: '', radius: 0, html: '' }, o, { style: styleOf(doc, o, SHAPE_TEXT) })),
     icon: (doc, o) => base('icon', Object.assign({ svg: '', name: '', color: (doc.theme && doc.theme.accent) || '#5b5bf0', sw: 0 }, o)),
+    group: (doc, o) => base('group', Object.assign({ els: [] }, o)),
+  };
+
+  // ---------------------------------------------------------------- groups
+  /* A group is one element made of others: selected, moved, resized, turned, faded and animated as a whole.
+   * Its elements keep their own look, text and angle; their x, y are measured from the group's top-left corner
+   * (before the group's rotation), so the group's transform carries them everywhere: editor, player, print. */
+  const rad = (a) => ((a || 0) * Math.PI) / 180;
+  /** Point p of a group's own box, in the coordinates of the group's parent (the slide, or an outer group). */
+  const outOf = (g, p) => {
+    const c = Math.cos(rad(g.rot)), s = Math.sin(rad(g.rot)), dx = p.x - g.w / 2, dy = p.y - g.h / 2;
+    return { x: g.x + g.w / 2 + dx * c - dy * s, y: g.y + g.h / 2 + dx * s + dy * c };
+  };
+  const bboxOf = (els) => {
+    const x = Math.min(...els.map((e) => e.x)), y = Math.min(...els.map((e) => e.y));
+    return { x, y, w: Math.max(...els.map((e) => e.x + e.w)) - x, h: Math.max(...els.map((e) => e.y + e.h)) - y };
+  };
+  const r2 = (v) => Math.round(v * 100) / 100;
+
+  /** Deepest-first walk of el and the elements of the groups in it. */
+  function walk(el, fn, parent) {
+    if (el.type === 'group' && Array.isArray(el.els)) el.els.forEach((c) => walk(c, fn, el));
+    fn(el, parent);
+  }
+  PZ.walkEl = (el, fn) => walk(el, fn);
+
+  /** The element with this id in els or in their groups, or null. */
+  PZ.findEl = function (els, id) {
+    for (const e of els) {
+      if (e.id === id) return e;
+      if (e.type === 'group') { const f = PZ.findEl(e.els, id); if (f) return f; }
+    }
+    return null;
+  };
+  /** The groups holding the element id, outermost first, then the element; [] when not found. */
+  PZ.elPath = function (els, id) {
+    for (const e of els) {
+      if (e.id === id) return [e];
+      if (e.type === 'group') { const p = PZ.elPath(e.els, id); if (p.length) return [e].concat(p); }
+    }
+    return [];
+  };
+
+  /** Where element id of els shows on the slide: its box (centre kept) and its total angle. */
+  PZ.slideBox = function (els, id) {
+    const path = PZ.elPath(els, id);
+    const el = path.pop();
+    if (!el) return null;
+    let c = { x: el.x + el.w / 2, y: el.y + el.h / 2 }, rot = el.rot || 0;
+    for (let i = path.length - 1; i >= 0; i--) { c = outOf(path[i], c); rot += path[i].rot || 0; }
+    return { x: c.x - el.w / 2, y: c.y - el.h / 2, w: el.w, h: el.h, rot: ((rot % 360) + 540) % 360 - 180 };
+  };
+
+  /** Make the box of group g (and of the groups in it) fit its elements exactly, without moving them on the slide.
+   * Returns true when something changed. */
+  PZ.fitGroup = function (g) {
+    let changed = false;
+    g.els.forEach((c) => { if (c.type === 'group' && PZ.fitGroup(c)) changed = true; });
+    if (!g.els.length) return changed;
+    const b = bboxOf(g.els);
+    if (Math.abs(b.x) < 0.01 && Math.abs(b.y) < 0.01 && Math.abs(b.w - g.w) < 0.01 && Math.abs(b.h - g.h) < 0.01) return changed;
+    const c = outOf(g, { x: b.x + b.w / 2, y: b.y + b.h / 2 }); // the new centre, where it is now
+    g.els.forEach((e) => { e.x = r2(e.x - b.x); e.y = r2(e.y - b.y); });
+    g.w = r2(b.w); g.h = r2(b.h); g.x = r2(c.x - b.w / 2); g.y = r2(c.y - b.h / 2);
+    return true;
+  };
+  /** fitGroup for every group of a slide. */
+  PZ.fitGroups = function (slide) {
+    let changed = false;
+    slide.els.forEach((e) => { if (e.type === 'group' && PZ.fitGroup(e)) changed = true; });
+    return changed;
+  };
+
+  /** Scale what is inside an element by k (text size, padding, borders, corners…), for a group resized evenly. */
+  function scaleLook(e, k) {
+    const sc = (v) => r2(v * k);
+    if (e.style) {
+      e.style.size = PZ.clamp(sc(e.style.size), 4, 1000); e.style.pad = sc(e.style.pad); e.style.radius = sc(e.style.radius); e.style.ls = sc(e.style.ls);
+      delete e.ts; // the text no longer has its style's size
+    }
+    if (e.html) e.html = e.html.replace(/font-size:\s*([\d.]+)px/gi, (m, v) => 'font-size: ' + sc(+v) + 'px');
+    if (e.type === 'shape') { e.sw = sc(e.sw); e.radius = sc(e.radius); }
+    if (e.type === 'image') { e.bw = sc(e.bw); e.radius = sc(e.radius); }
+  }
+
+  /** Resize group g to w × h, its elements following (from the top-left corner of the group, which stays).
+   * k (default 1) also scales their text, borders and corners: the factor of an even resize. */
+  PZ.resizeGroup = function (g, w, h, k) {
+    const sx = w / g.w, sy = h / g.h;
+    const go = (els) => els.forEach((e) => {
+      e.x = r2(e.x * sx); e.y = r2(e.y * sy); e.w = Math.max(1, r2(e.w * sx)); e.h = Math.max(1, r2(e.h * sy));
+      if (k && k !== 1) scaleLook(e, k);
+      if (e.type === 'group') go(e.els);
+    });
+    go(g.els);
+    g.w = w; g.h = h;
+  };
+
+  /** A group of elements els of slide s, in their place on the slide; it takes the place of the topmost one in the stack.
+   * The group plays the first animation of its elements (theirs are dropped). Returns the group, or null (fewer than 2). */
+  PZ.groupEls = function (doc, s, els) {
+    const set = new Set(els);
+    const inOrder = s.els.filter((e) => set.has(e));
+    if (inOrder.length < 2) return null;
+    const b = bboxOf(inOrder);
+    const first = inOrder.filter((e) => e.anim).sort((a, z) => (a.anim.order || 0) - (z.anim.order || 0))[0];
+    const g = PZ.make.group(doc, { x: b.x, y: b.y, w: b.w, h: b.h, anim: first ? PZ.clone(first.anim) : null });
+    g.els = inOrder.map((e) => Object.assign(e, { x: r2(e.x - b.x), y: r2(e.y - b.y), anim: null, locked: false }));
+    const top = s.els.indexOf(inOrder[inOrder.length - 1]);
+    s.els.splice(top, 1, g);
+    s.els = s.els.filter((e) => !set.has(e));
+    return g;
+  };
+
+  /** Put the elements of group g (of slide s) back on the slide, where they show now, in its place in the stack.
+   * They take its angle, opacity, shadow, link and lock; its animation plays on all of them at once. Returns them. */
+  PZ.ungroup = function (s, g) {
+    const i = s.els.indexOf(g);
+    if (i < 0 || g.type !== 'group') return [];
+    const out = g.els.map((e, n) => {
+      const c = outOf(g, { x: e.x + e.w / 2, y: e.y + e.h / 2 });
+      e.x = r2(c.x - e.w / 2); e.y = r2(c.y - e.h / 2);
+      e.rot = (((e.rot || 0) + (g.rot || 0)) % 360 + 540) % 360 - 180;
+      e.opacity = r2(e.opacity * g.opacity);
+      e.shadow = e.shadow || g.shadow;
+      e.link = e.link || g.link;
+      e.locked = g.locked;
+      e.anim = g.anim ? Object.assign(PZ.clone(g.anim), n ? { trigger: 'with' } : {}) : null;
+      return e;
+    });
+    s.els.splice(i, 1, ...out);
+    return out;
+  };
+
+  /** Remove the elements with these ids from slide s, also from inside groups; a group left empty goes too,
+   * one left with a single element gives it back to the slide (or outer group). */
+  PZ.removeEls = function (s, ids) {
+    const prune = (els) => {
+      let out = els.filter((e) => !ids.has(e.id));
+      out.forEach((e) => { if (e.type === 'group') e.els = prune(e.els); });
+      out = out.flatMap((e) => {
+        if (e.type !== 'group' || e.els.length > 1) return [e];
+        if (!e.els.length) return [];
+        return PZ.ungroup({ els: [e] }, e); // a single element left: no longer a group
+      });
+      return out;
+    };
+    s.els = prune(s.els);
+    PZ.fitGroups(s);
   };
 
   // ---------------------------------------------------------------- layouts for new slides
@@ -407,7 +559,8 @@
   ];
 
   // ---------------------------------------------------------------- validation (shared links and files are untrusted)
-  const TYPES = new Set(['text', 'image', 'shape', 'icon']);
+  const TYPES = new Set(['text', 'image', 'shape', 'icon', 'group']);
+  const GROUP_DEPTH = 8;
   const ALIGN = new Set(['left', 'center', 'right', 'justify']);
   const VALIGN = new Set(['top', 'middle', 'bottom']);
   const FITS = new Set(['cover', 'contain', 'fill']);
@@ -445,8 +598,10 @@
     };
   }
 
-  PZ.normalizeEl = function (e, theme) {
+  PZ.normalizeEl = function (e, theme, depth) {
     if (!e || typeof e !== 'object' || !TYPES.has(e.type)) return null;
+    depth = depth || 0;
+    if (e.type === 'group' && depth >= GROUP_DEPTH) return null;
     const el = {
       id: id(e.id, 'e'), type: e.type, x: N(e.x, 0), y: N(e.y, 0), w: Math.max(1, N(e.w, 100)), h: Math.max(1, N(e.h, 100)),
       rot: N(e.rot, 0) % 360, opacity: PZ.clamp(N(e.opacity, 1), 0, 1), locked: !!e.locked,
@@ -472,9 +627,18 @@
       el.style = normStyle(e.style, theme, { color: '#ffffff', align: 'center', valign: 'middle', size: 40, pad: 20 });
     } else if (e.type === 'icon') {
       el.svg = S(e.svg, '', 200000); el.name = S(e.name, '', 120); el.color = C(e.color, '#1d2433'); el.sw = PZ.clamp(N(e.sw, 0), 0, 10);
+    } else if (e.type === 'group') {
+      // inside a group, the elements move and animate with it (no animation or lock of their own); an empty group
+      // is kept here (copied properties have no elements) and dropped from slides by normalizeSlide
+      el.els = normEls(e.els, theme, depth + 1).map((c) => Object.assign(c, { anim: null, locked: false }));
     }
     return el;
   };
+
+  /** Elements of a slide or a group: valid ones only, groups with at least one element. */
+  function normEls(list, theme, depth) {
+    return (Array.isArray(list) ? list : []).map((e) => PZ.normalizeEl(e, theme, depth)).filter((e) => e && (e.type !== 'group' || e.els.length));
+  }
 
   function normBg(b) {
     b = b && typeof b === 'object' ? b : {};
@@ -525,7 +689,7 @@
       id: id(s.id, 's'), bg: normBg(s.bg),
       transition: { effect: S(t.effect, 'fade', 60), duration: PZ.clamp(N(t.duration, 700), 0, 20000), easing: S(t.easing, '', 80) },
       auto: PZ.clamp(N(s.auto, 0), 0, 3600), hidden: !!s.hidden, notes: S(s.notes, '', 20000),
-      els: (Array.isArray(s.els) ? s.els : []).map((e) => PZ.normalizeEl(e, theme)).filter(Boolean),
+      els: normEls(s.els, theme, 0),
     };
   };
 
@@ -564,13 +728,14 @@
     return doc;
   };
 
-  /** Iterate over every element of every slide. */
-  PZ.eachEl = function (doc, fn) { doc.slides.forEach((s) => s.els.forEach((el) => fn(el, s))); };
+  /** Iterate over every element of every slide, the elements of groups included (fn(el, slide, group)). */
+  PZ.eachEl = function (doc, fn) { doc.slides.forEach((s) => s.els.forEach((el) => walk(el, (e, g) => fn(e, s, g || null)))); };
 
-  /** Deep copy of a slide or element with fresh ids. */
+  /** Deep copy of a slide or element with fresh ids (the elements of groups too). */
   PZ.reId = function (obj) {
     const c = PZ.clone(obj);
-    if (c.els) { c.id = PZ.uid('s'); c.els.forEach((e) => { e.id = PZ.uid('e'); }); } else c.id = PZ.uid('e');
+    const fresh = (e) => walk(e, (x) => { x.id = PZ.uid('e'); });
+    if (c.bg) { c.id = PZ.uid('s'); c.els.forEach(fresh); } else fresh(c);
     return c;
   };
 })(window.PZ = window.PZ || {});

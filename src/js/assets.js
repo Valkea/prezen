@@ -90,7 +90,7 @@
     const out = [];
     doc.slides.forEach((s) => {
       if (s.bg && s.bg.src) out.push({ ref: s.bg.src, set: (v) => { s.bg.src = v; } });
-      s.els.forEach((el) => { if (el.type === 'image' && el.src) out.push({ ref: el.src, set: (v) => { el.src = v; } }); });
+      s.els.forEach((top) => PZ.walkEl(top, (el) => { if (el.type === 'image' && el.src) out.push({ ref: el.src, set: (v) => { el.src = v; } }); }));
     });
     return out;
   };

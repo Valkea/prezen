@@ -87,7 +87,7 @@
     return iconCache.get(key);
   }
 
-  /** One element: .pz-el (box, animated) > .pz-body (rotation, opacity, content). */
+  /** One element: .pz-el (box, animated) > .pz-body (rotation, opacity, content; a group's elements). */
   PZ.renderElement = function (doc, el, mode) {
     const wrap = h('div', { class: 'pz-el pz-' + el.type, dataset: { id: el.id } });
     PZ.placeElement(wrap, el);
@@ -135,6 +135,10 @@
       }
       if (sh && sh.drop) body.style.filter = sh.drop;
       body.appendChild(ic);
+    } else if (el.type === 'group') {
+      // its elements, placed in its box: they turn, fade and animate with it
+      if (sh && sh.drop) body.style.filter = sh.drop;
+      for (const c of el.els) body.appendChild(PZ.renderElement(doc, c, mode));
     }
     wrap.appendChild(body);
     return wrap;
