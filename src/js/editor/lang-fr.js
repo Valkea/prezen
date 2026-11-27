@@ -130,6 +130,8 @@
     'Font': 'Police',
     'Font size': 'Taille de police',
     'Text colour': 'Couleur du texte',
+    'Reset text colour': 'Réinitialiser la couleur du texte',
+    'Reset colour: remove the colours given to words': 'Réinitialiser la couleur : retirer les couleurs données aux mots',
     'Bold': 'Gras',
     'Italic': 'Italique',
     'Underline': 'Souligné',

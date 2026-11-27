@@ -418,7 +418,11 @@
     box.appendChild(ui.row(t('Size'), ui.number(st.size, (v, done) => {
       if (rich()) { if (done) PZ.edStage.execText('fontSizePx', v); return; }
       live('Font size', () => { st.size = v; leaveStyle(el); });
-    }, { min: 4, max: 1000, step: 1, unit: 'px' }), ui.color(st.color, styleOrSel('Text colour', 'color', 'foreColor'), { palette: [E.doc.theme.color, E.doc.theme.accent, E.doc.theme.accent2], title: t('Text colour') })));
+    }, { min: 4, max: 1000, step: 1, unit: 'px' }), ui.color(st.color, styleOrSel('Text colour', 'color', 'foreColor'), { palette: [E.doc.theme.color, E.doc.theme.accent, E.doc.theme.accent2], title: t('Text colour') }),
+      // words coloured while editing keep their colour over the box (and style) colour: one click gives it back
+      PZ.hasWordColor(el.html) ? ui.iconBtn('refresh', t('Reset colour: remove the colours given to words'), () => {
+        E.update('Reset text colour', () => { el.html = PZ.stripWordColor(el.html); }, { refresh: 'stage thumb inspector' });
+      }) : null));
     const toggle = (icon, title, key, cmd) => ui.iconBtn(icon, t(title), () => {
       if (rich() || (E.editing && E.editing.id === el.id && cmd !== null && rich())) { PZ.edStage.execText(cmd); return; }
       live(title, () => { st[key] = !st[key]; leaveStyle(el); }, true);

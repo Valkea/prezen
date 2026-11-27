@@ -78,6 +78,21 @@
   /** Rich text of text boxes: formatting tags and a few style properties, nothing else. */
   PZ.sanitizeHtml = (html) => cached('h:', String(html == null ? '' : html), cleanHtml);
 
+  /** True when words of a rich text have their own colour (which wins over the colour of the box and its style). */
+  PZ.hasWordColor = (html) => /style="[^"]*(?<![\w-])color\s*:/.test(PZ.sanitizeHtml(html));
+
+  /** Rich text without the colours given to words: all of it takes the colour of its box (and text style) again. */
+  PZ.stripWordColor = function (html) {
+    const doc = getParser().parseFromString('<!doctype html><body>' + PZ.sanitizeHtml(html), 'text/html');
+    for (const n of Array.from(doc.body.querySelectorAll('[style]'))) {
+      n.style.removeProperty('color');
+      if (n.style.length) continue;
+      if (n.nodeName === 'SPAN') n.replaceWith(...n.childNodes);
+      else n.removeAttribute('style');
+    }
+    return doc.body.innerHTML;
+  };
+
   /** Plain text version of rich text (titles in lists, notes…). */
   PZ.htmlToText = function (html) {
     const doc = getParser().parseFromString('<!doctype html><body>' + PZ.sanitizeHtml(html).replace(/<(br|\/div|\/p|\/li|\/blockquote)>/gi, '\n$&'), 'text/html');
