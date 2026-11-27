@@ -421,6 +421,7 @@
       has ? { label: t('Copy'), icon: 'copy', kbd: 'Ctrl+C', run: () => E.copySel() } : null,
       { label: t('Paste'), icon: 'file-text', kbd: 'Ctrl+V', run: () => E.paste() },
       has ? { label: t('Duplicate'), icon: 'copy', kbd: 'Ctrl+D', run: () => E.duplicateSel() } : null,
+      has ? { label: t('Copy to all slides'), icon: 'layers', disabled: E.doc.slides.length < 2, run: () => E.copyToAllSlides() } : null,
       has ? '-' : null,
       one ? { label: t('Copy properties'), icon: 'brush', kbd: E.PROPS_KEYS.copy, run: () => E.copyProps() } : null,
       has ? { label: t('Paste properties…'), icon: 'paste', kbd: E.PROPS_KEYS.paste, disabled: !E.props(), run: () => PZ.edInspector.pasteProps(stage, at) } : null,

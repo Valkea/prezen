@@ -377,3 +377,23 @@ test('imported PDF pages keep their page flag, and new slides do not copy their 
   n.slides[0].bg.page = false;
   assert.deepEqual(plain(PZ.slideBgFor(n, n.slides[0])), plain(n.slides[0].bg));
 });
+
+test('copy to all slides puts the same element at the same place on every other slide, once', () => {
+  const d = PZ.newDoc();
+  d.slides = [PZ.newSlide(d, 'blank'), PZ.newSlide(d, 'blank'), PZ.newSlide(d, 'blank')];
+  const [a, b, c] = d.slides;
+  const fade = (order) => ({ effect: 'fade', trigger: 'click', duration: 600, delay: 0, easing: '', order });
+  b.els.push(Object.assign(PZ.make.text(d, { x: 5, y: 5 }), { anim: fade(1) }));
+  const logo = Object.assign(PZ.make.shape(d, { x: 40, y: 30, w: 120, h: 60 }), { anim: fade(3) });
+  a.els.push(logo);
+  assert.equal(PZ.copyToAllSlides(d, a, [logo]), 2);
+  for (const s of [b, c]) {
+    const copy = s.els.at(-1);
+    assert.notEqual(copy.id, logo.id);
+    assert.deepEqual({ ...copy, id: 0, anim: 0 }, { ...logo, id: 0, anim: 0 });
+  }
+  assert.equal(b.els.at(-1).anim.order, 2, 'plays after the slide\'s own animations');
+  assert.equal(c.els.at(-1).anim.order, 1);
+  assert.equal(a.els.length, 1, 'source slide untouched');
+  assert.equal(PZ.copyToAllSlides(d, a, [logo]), 0, 'already everywhere');
+});

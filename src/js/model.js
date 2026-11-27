@@ -292,6 +292,30 @@
     return JSON.stringify(el) !== before;
   };
 
+  /** Copy elements els (of slide `from`) to every other slide, same place and look, on top of what is there.
+   * A slide that already holds an identical copy is skipped, so running it twice adds nothing.
+   * Animated copies play after the slide's own animations. Returns the number of slides that got copies. */
+  PZ.copyToAllSlides = function (doc, from, els) {
+    const sig = (e) => JSON.stringify(Object.assign({}, e, { id: '', anim: e.anim ? Object.assign({}, e.anim, { order: 0 }) : null }));
+    const sigs = els.map(sig);
+    const animated = els.filter((e) => e.anim).sort((a, b) => (a.anim.order || 0) - (b.anim.order || 0));
+    let n = 0;
+    doc.slides.forEach((s) => {
+      if (s === from) return;
+      const there = new Set(s.els.map(sig));
+      const todo = els.filter((e, i) => !there.has(sigs[i]));
+      if (!todo.length) return;
+      const base = Math.max(0, ...s.els.filter((x) => x.anim).map((x) => x.anim.order || 0));
+      s.els.push(...todo.map((e) => {
+        const c = PZ.reId(e);
+        if (c.anim) c.anim.order = base + animated.indexOf(e) + 1;
+        return c;
+      }));
+      n++;
+    });
+    return n;
+  };
+
   PZ.newDoc = function (o) {
     o = o || {};
     const asp = PZ.ASPECTS.find((a) => a.id === o.aspect) || PZ.ASPECTS[0];

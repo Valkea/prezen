@@ -250,6 +250,18 @@
     E.commit('Duplicate', (d, s) => s.els.push(...copies));
     E.select(copies.map((c) => c.id));
   };
+  /** Put a copy of the selection on every other slide, at the same place, with the same look. */
+  E.copyToAllSlides = function () {
+    const els = E.selected();
+    if (!els.length) return;
+    if (E.doc.slides.length < 2) { PZ.toast(t('There is no other slide.')); return; }
+    if (E.editing) PZ.edStage.endEdit();
+    const dry = { slides: PZ.clone(E.doc.slides) }; // not the assets: pictures can be big
+    if (!PZ.copyToAllSlides(dry, dry.slides[E.cur], PZ.clone(E.selected()))) { PZ.toast(t('Every slide already has it.')); return; }
+    let n = 0;
+    E.commit('Copy to all slides', (d, s) => { n = PZ.copyToAllSlides(d, s, E.selected()); });
+    PZ.toast(PZ.tn('Copied to {n} slide.', 'Copied to {n} slides.', n), { timeout: 1600 });
+  };
   /** The text copy / cut put in the system clipboard, so paste can tell our elements from text copied elsewhere. */
   E.isClipMarker = (text) => /^prezen:\d+$/.test((text || '').trim());
   /** Copy the selection. Called from a menu (no copy event), it also writes the marker to the system clipboard,

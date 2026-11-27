@@ -382,6 +382,7 @@
       ui.iconBtn('brush', t('Copy properties ({key})', { key: E.PROPS_KEYS.copy }), () => E.copyProps()),
       pastePropsBtn(),
       ui.iconBtn('copy', t('Duplicate (Ctrl+D)'), () => E.duplicateSel()),
+      ui.iconBtn('layers', t('Copy to all slides'), () => E.copyToAllSlides()),
       ui.iconBtn('trash', t('Delete (Del)'), () => E.deleteSel()),
     ]);
     // the box shadow is part of the element's look: it lives in its main style section
@@ -649,7 +650,7 @@
   };
 
   function multiPanel(els) {
-    head(t('{n} elements', { n: els.length }), [pastePropsBtn(), ui.iconBtn('copy', t('Duplicate'), () => E.duplicateSel()), ui.iconBtn('trash', t('Delete'), () => E.deleteSel())]);
+    head(t('{n} elements', { n: els.length }), [pastePropsBtn(), ui.iconBtn('copy', t('Duplicate'), () => E.duplicateSel()), ui.iconBtn('layers', t('Copy to all slides'), () => E.copyToAllSlides()), ui.iconBtn('trash', t('Delete'), () => E.deleteSel())]);
     pane.appendChild(ui.section('Align & distribute', h('div', null,
       ui.row(t('Align'), h('div', { class: 'ui-btn-group' },
         ui.iconBtn('align-left', t('Align left'), () => E.align('left')), ui.iconBtn('align-center', t('Center horizontally'), () => E.align('hcenter')), ui.iconBtn('align-right', t('Align right'), () => E.align('right')),
