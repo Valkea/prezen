@@ -20,9 +20,9 @@
 .pz-text mark { padding: 0 0.1em; border-radius: 0.1em; }
 .pz-text code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 0.9em; }
 
-/* tables (render.js tableGrid): rows are at least as tall as their text */
+/* tables (render.js tableGrid): a cell smaller than its text clips it */
 .pz-tgrid { position: absolute; left: 0; top: 0; width: 100%; min-height: 100%; height: 100%; display: grid; }
-.pz-cell { display: flex; flex-direction: column; min-width: 0; overflow-wrap: break-word; }
+.pz-cell { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; overflow-wrap: break-word; }
 .pz-img-box { position: absolute; inset: 0; overflow: hidden; }
 .pz-img-box img { display: block; width: 100%; height: 100%; user-select: none; -webkit-user-drag: none; }
 /* cropped picture (render.js cropFrame): --ar = kept rectangle's width / height, --px / --py = focus (0–1) */

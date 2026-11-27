@@ -370,7 +370,7 @@
       const nc = Array.isArray(o.cols) ? o.cols.length : PZ.clamp(Math.round(N(o.cols, 3)), 1, PZ.TABLE_MAX.cols);
       const th = doc.theme || {};
       const el = base('table', Object.assign({
-        header: true, hfill: th.accent || '#5b5bf0', hcolor: '#ffffff', fill: '#ffffff', band: '#f1f3f8', stroke: '#d5d9e2', sw: 2,
+        header: true, evenRows: true, hfill: th.accent || '#5b5bf0', hcolor: '#ffffff', fill: '#ffffff', band: '#f1f3f8', stroke: '#d5d9e2', sw: 2,
       }, o, {
         rows: norm1(Array.isArray(o.rows) ? o.rows : Array(nr).fill(1)), cols: norm1(Array.isArray(o.cols) ? o.cols : Array(nc).fill(1)),
         cells: Array.from({ length: nr }, (_, r) => Array.from({ length: nc }, (_, c) => ({ html: (o.cells && o.cells[r] && o.cells[r][c] && o.cells[r][c].html) || '' }))),
@@ -383,8 +383,9 @@
   // ---------------------------------------------------------------- tables
   /* A table is one element: a grid of cells (cells[row][col] = {html, fill?}) whose column widths and row heights are
    * shares of its box (cols / rows: weights summing to 1). One text format (style) for all cells; the first row can
-   * be a header (its fill and text colour), the other rows can alternate with a band colour. A row whose text needs
-   * more room grows, and the editor then grows the table's height. */
+   * be a header (its fill and text colour), the other rows can alternate with a band colour. Cells can be smaller
+   * than their text (it is clipped); while typing, the editor grows the row of the cell so the text shows.
+   * evenRows (the default): every row has the same height, so resizing one resizes them all. */
   PZ.TABLE_MAX = { rows: 50, cols: 20 };
   const norm1 = (ws) => { const s = ws.reduce((a, v) => a + v, 0) || 1; return ws.map((v) => Math.round((v / s) * 10000) / 10000); };
 
@@ -436,6 +437,17 @@
     const a = PZ.clamp(ws[i] + d, Math.min(min, pair / 2), pair - Math.min(min, pair / 2));
     ws[i] = Math.round(a * 10000) / 10000;
     ws[i + 1] = Math.round((pair - a) * 10000) / 10000;
+  };
+
+  /** Make row r of a table d pixels taller (the table grows by as much); with evenRows every row grows. */
+  PZ.tableGrowRow = function (el, r, d) {
+    if (!(d > 0) || r < 0 || r >= el.rows.length) return;
+    if (el.evenRows) { el.h = Math.ceil(el.h + d * el.rows.length); return; }
+    const inner = el.h - (el.stroke ? el.sw || 0 : 0); // the top line belongs to no row
+    const tracks = el.rows.map((w) => w * inner);
+    tracks[r] += d;
+    el.h = Math.ceil(el.h + d);
+    el.rows = norm1(tracks);
   };
 
   /** Give every column (or row) the same share. */
@@ -741,7 +753,9 @@
       if (C(x.fill, '')) cell.fill = x.fill;
       return cell;
     }));
-    el.header = e.header !== false; el.hfill = C(e.hfill, ''); el.hcolor = C(e.hcolor, '#ffffff');
+    el.header = e.header !== false; el.evenRows = e.evenRows !== false;
+    if (el.evenRows) el.rows = norm1(Array(nr).fill(1));
+    el.hfill = C(e.hfill, ''); el.hcolor = C(e.hcolor, '#ffffff');
     el.fill = C(e.fill, ''); el.band = C(e.band, ''); el.stroke = C(e.stroke, ''); el.sw = PZ.clamp(N(e.sw, 0), 0, 40);
     el.style = normStyle(e.style, theme, { size: 32, pad: 14, valign: 'middle' });
   }

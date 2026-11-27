@@ -602,3 +602,19 @@ test('tables: fonts of cells count, group scaling reaches cells, properties past
   assert.equal(t2.sw, 7);
   assert.notEqual(t2.cells, t1.cells, 'content stays');
 });
+
+test('tables: even rows by default; a growing row grows them all, or alone when rows are free', () => {
+  const d = PZ.newDoc();
+  const el = PZ.make.table(d, { rows: 3, cols: 2, h: 302, sw: 2 });
+  assert.equal(el.evenRows, true);
+  assert.deepEqual(plain(PZ.normalizeEl(Object.assign(plain(el), { rows: [0.5, 0.25, 0.25] }), d.theme).rows), [0.3333, 0.3333, 0.3333]);
+  PZ.tableGrowRow(el, 1, 10);
+  assert.equal(el.h, 332, 'every row 10 px taller');
+  el.evenRows = false; el.h = 302; el.rows = [0.3333, 0.3333, 0.3333];
+  PZ.tableGrowRow(el, 1, 100);
+  assert.equal(el.h, 402);
+  const tracks = el.rows.map((w) => Math.round(w * 400));
+  assert.deepEqual(plain(tracks), [100, 200, 100], 'only that row grows');
+  const free = PZ.normalizeEl(Object.assign(plain(el), { rows: [0.5, 0.25, 0.25] }), d.theme);
+  assert.deepEqual(plain(free.rows), [0.5, 0.25, 0.25]);
+});

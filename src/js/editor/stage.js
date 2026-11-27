@@ -152,20 +152,24 @@
     if (ch && Math.abs(ch - el.h) > 1) { el.h = ch; PZ.placeElement(node || nodeOf(el.id), el); return true; }
     return false;
   }
-  /** A table grows when the text of its rows needs more height than it has (it never shrinks by itself). */
-  function fitTable(el, node) {
-    if (el.type !== 'table') return false;
-    node = node || nodeOf(el.id);
-    const g = node && node.querySelector('.pz-tgrid');
-    if (!g) return false;
-    const need = Math.ceil(g.scrollHeight + (parseFloat(g.style.borderTopWidth) || 0));
-    if (need > el.h + 1) { el.h = need; PZ.placeElement(node, el); return true; }
-    return false;
+  /** While typing in a cell: when its text no longer fits, its row grows (all rows with evenRows) and the table with it.
+   *  Cells can otherwise be smaller than their text: resizing the table or its rows clips it. */
+  function growCell(el, wrap, at) {
+    const c = wrap && wrap.querySelector(`[data-cell="${at.join(',')}"]`);
+    const tx = c && c.querySelector('.pz-text');
+    if (!tx) return false;
+    const d = tx.offsetHeight + 2 * (el.style.pad || 0) - c.clientHeight;
+    if (d < 0.5) return false;
+    PZ.tableGrowRow(el, at[0], d);
+    const g = PZ.renderElement(E.doc, el, 'edit').querySelector('.pz-tgrid'); // new tracks, same cells: the text being typed stays
+    wrap.querySelector('.pz-tgrid').style.gridTemplateRows = g.style.gridTemplateRows;
+    PZ.placeElement(wrap, el);
+    return true;
   }
   function fitTexts() {
     let changed = false;
     const s = E.slide();
-    s.els.forEach((top) => PZ.walkEl(top, (el) => { if (fitText(el) || fitTable(el)) changed = true; }));
+    s.els.forEach((top) => PZ.walkEl(top, (el) => { if (fitText(el)) changed = true; }));
     if (PZ.fitGroups(s)) { changed = true; s.els.forEach(placeDeep); } // a group's box follows its texts
     if (changed) { S.renderOverlay(); E.refresh('thumb'); }
   }
@@ -222,8 +226,8 @@
       h('span', { class: 'ed-home-tag' }, PZ.icon('map-pin'), h('span', { text: t('{name} position', { name: PZ.edInspector.tsName(home.ts) }) }))));
   };
 
-  /** Where the cells of a table show, from its rendered grid (rows can be taller than their share): column and
-   *  row edges in the element's own axes, the lines between cells included. null when not rendered. */
+  /** Where the cells of a table show, from its rendered grid: column and row edges in the element's own axes,
+   *  the lines between cells included. null when not rendered. */
   function tableGeo(el) {
     const n = nodeOf(el.id);
     const g = n && n.querySelector('.pz-tgrid');
@@ -252,8 +256,13 @@
       f.appendChild(h('div', { class: 'ed-tline ed-tline-col', dataset: { handle: 'tcol-' + (c - 1) }, title: t('Drag to change the column widths (double-click: same width for all)'), style: { left: px(g.xs[c] - g.bw / 2) } }));
     }
     for (let r = 1; r < el.rows.length; r++) {
-      f.appendChild(h('div', { class: 'ed-tline ed-tline-row', dataset: { handle: 'trow-' + (r - 1) }, title: t('Drag to change the row heights (double-click: same height for all)'), style: { top: px(g.ys[r] - g.bw / 2) } }));
+      f.appendChild(h('div', { class: 'ed-tline ed-tline-row', dataset: { handle: 'trow-' + (r - 1) },
+        title: el.evenRows ? t('Drag to change the height of all rows') : t('Drag to change the row heights (double-click: same height for all)'), style: { top: px(g.ys[r] - g.bw / 2) } }));
     }
+    // add a column after the last one, a row under the last one
+    const add = (kind, title) => h('button', { class: 'ed-tadd ed-tadd-' + kind, dataset: { tadd: kind }, title, 'aria-label': title }, PZ.icon('plus'));
+    if (el.cols.length < PZ.TABLE_MAX.cols) f.appendChild(add('col', t('Add a column at the end')));
+    if (el.rows.length < PZ.TABLE_MAX.rows) f.appendChild(add('row', t('Add a row at the end')));
   }
 
   /** The cell [row, col] of a table under a pointer target, or null. */
@@ -265,17 +274,18 @@
   }
   S.cellAt = cellAt;
 
-  /** Drag the line between columns (kind 'col') or rows ('row') i and i+1 of the selected table. Rows start from the
-   *  heights they show, so a row grown by its text moves from where it is. */
+  /** Drag the line between columns (kind 'col') or rows ('row') i and i+1 of the selected table. With evenRows, a row
+   *  line resizes every row (the table's height follows); otherwise the two neighbours share the move. */
   function startTableLine(e, kind, i) {
     const el = E.one();
     if (!el || el.type !== 'table') return;
     const key = kind === 'col' ? 'cols' : 'rows';
-    const g = tableGeo(el);
-    const w0 = el[key].slice();
-    let start = w0;
-    if (kind === 'row' && g) { const tot = g.ys[g.ys.length - 1] || el.h; start = el.rows.map((v, r) => (g.ys[r + 1] - g.ys[r]) / tot); }
-    const size = kind === 'col' ? el.w : Math.max(el.h, g ? g.ys[g.ys.length - 1] : 0);
+    const bw = el.stroke ? el.sw || 0 : 0;
+    const w0 = el[key].slice(), h0 = el.h;
+    const even = kind === 'row' && el.evenRows;
+    const row0 = (h0 - bw) / el.rows.length; // height of each row, when even
+    const size = (kind === 'col' ? el.w : el.h) - bw;
+    const MIN = 8;
     const th = (el.rot * Math.PI) / 180, cos = Math.cos(th), sin = Math.sin(th);
     const p0 = toLogical(e);
     let node = nodeOf(el.id), moved = false;
@@ -285,16 +295,15 @@
       const l = kind === 'col' ? ddx * cos + ddy * sin : -ddx * sin + ddy * cos; // along the table's own axis
       if (!moved && Math.abs(l) * k < 2) return;
       moved = true;
-      el[key] = start.slice();
-      PZ.tableMoveLine(el, kind, i, l / size, 24 / size);
+      if (even) el.h = Math.round(bw + el.rows.length * Math.max(MIN, row0 + l / (i + 1)));
+      else { el[key] = w0.slice(); PZ.tableMoveLine(el, kind, i, l / size, MIN / size); }
       const fresh = PZ.renderElement(E.doc, el, 'edit');
       node.replaceWith(fresh); node = fresh;
-      fitTable(el, node);
       S.renderOverlay();
     }, () => {
       if (!moved) return;
       const fin = el[key].map((v) => Math.round(v * 10000) / 10000), hh = el.h;
-      el[key] = w0;
+      el[key] = w0; el.h = h0;
       E.commit(kind === 'col' ? 'Column width' : 'Row height', () => { el[key] = fin; el.h = hh; }, { refresh: 'stage thumb inspector' });
     });
   }
@@ -320,6 +329,8 @@
       if (c) { e.preventDefault(); e.stopPropagation(); startCropDrag(e, c.dataset.crop); return; }
       S.endCrop();
     }
+    const tadd = e.target.closest('[data-tadd]');
+    if (tadd) { e.preventDefault(); e.stopPropagation(); E.tableAdd(tadd.dataset.tadd); return; }
     const handle = e.target.closest('[data-handle]');
     if (handle) {
       e.preventDefault(); e.stopPropagation();
@@ -800,7 +811,7 @@
     const ed = E.editing;
     if (!ed) return;
     const el = E.findDeep(ed.id);
-    if (el && (fitText(el, ed.wrap) || fitTable(el, ed.wrap))) {
+    if (el && (ed.cell ? el.type === 'table' && growCell(el, ed.wrap, ed.cell) : fitText(el, ed.wrap))) {
       const s = E.slide();
       if (PZ.fitGroups(s)) s.els.forEach(placeDeep); // a text inside a group: the group grows with it
       S.renderOverlay();
@@ -812,6 +823,12 @@
       e.preventDefault(); e.stopPropagation();
       if (E.editing.cell) S.nextCell(e.shiftKey ? -1 : 1); else S.indentText(e.shiftKey);
       return;
+    }
+    // in a table: Enter goes down a row (Shift+Enter: new line in the cell); ↑ ↓ from the first / last line of a cell
+    if (E.editing.cell && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      const down = (e.key === 'Enter' && !e.shiftKey) || (e.key === 'ArrowDown' && !e.shiftKey && caretAtEdge(E.editing.node, 1));
+      const up = e.key === 'ArrowUp' && !e.shiftKey && caretAtEdge(E.editing.node, -1);
+      if (down || up) { e.preventDefault(); e.stopPropagation(); S.cellBelow(up ? -1 : 1, e.key === 'Enter'); return; }
     }
     if ((e.ctrlKey || e.metaKey) && !e.altKey && /^[zy]$/i.test(e.key) && undoMove(/y/i.test(e.key) || e.shiftKey)) { e.preventDefault(); e.stopPropagation(); return; }
     if (((e.ctrlKey || e.metaKey) && /^[sop]$/i.test(e.key)) || e.key === 'F5') return; // save / open / print / present still work
@@ -870,6 +887,46 @@
     }
     S.render();
     S.startEdit(id, true, null, [Math.floor(i / nc), i % nc]);
+  };
+
+  /** Is the caret on the first (dir -1) or last (dir 1) line of the text node? */
+  function caretAtEdge(node, dir) {
+    const sel = window.getSelection();
+    if (!sel.rangeCount) return true;
+    const r0 = sel.getRangeAt(0);
+    if (!r0.collapsed) return false;
+    // a caret between elements has no box: measure it in the text next to it
+    let c = r0.startContainer, o = r0.startOffset;
+    while (c.nodeType === 1 && c.childNodes.length) {
+      if (o > 0) { c = c.childNodes[o - 1]; o = c.nodeType === 3 ? c.length : c.childNodes.length; } else { c = c.childNodes[0]; o = 0; }
+    }
+    const r = document.createRange();
+    try { r.setStart(c, o); } catch (err) { r.setStart(r0.startContainer, r0.startOffset); }
+    const rect = Array.from(r.getClientRects()).find((x) => x.height);
+    if (!rect) { // caret between elements (empty line, after a <br>): only at the very start or end of the text
+      const part = document.createRange();
+      part.selectNodeContents(node);
+      if (dir < 0) part.setEnd(r.startContainer, r.startOffset); else part.setStart(r.endContainer, r.endOffset);
+      return !part.toString().length;
+    }
+    const box = node.getBoundingClientRect();
+    return dir < 0 ? rect.top - box.top < rect.height * 0.75 : box.bottom - rect.bottom < rect.height * 0.75;
+  }
+
+  /** While typing in a table: go to the cell below (d = 1) or above (-1), the caret at the end of its text. Below the
+   *  last row, `add` (Enter) adds a row; otherwise nothing moves. */
+  S.cellBelow = function (d, add) {
+    const ed = E.editing;
+    if (!ed || !ed.cell) return;
+    const el = E.findDeep(ed.id);
+    if (!el) return;
+    const r = ed.cell[0] + d, c = ed.cell[1], nr = el.rows.length;
+    if (r < 0 || (r >= nr && (!add || nr >= PZ.TABLE_MAX.rows))) return;
+    const id = ed.id;
+    S.endEdit();
+    if (r >= nr) E.commit('Add row', () => PZ.tableInsert(el, 'row', nr), { refresh: 'stage thumb inspector' });
+    S.render();
+    S.startEdit(id, false, null, [r, c]);
   };
 
   /** Rich-text command on the text being edited (bold, colour of the selection…). Returns false when not editing. */

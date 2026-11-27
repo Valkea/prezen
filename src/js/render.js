@@ -33,14 +33,14 @@
   }
 
   /** .pz-tgrid (a CSS grid: one track per column and row, shares of the box) > .pz-cell (data-cell="r,c") > .pz-text.
-   *  The lines are the right and bottom borders of the cells and the top and left borders of the grid. A row whose
-   *  text does not fit grows (grid rows are at least their content), the grid then overflows the box. */
+   *  The lines are the right and bottom borders of the cells and the top and left borders of the grid. Tracks keep
+   *  their share even when the text needs more room: the cell clips it. */
   function tableGrid(el, mode) {
     const st = el.style, bw = el.sw || 0, line = bw && el.stroke ? `${bw}px solid ${PZ.color(el.stroke, '#000')}` : '';
     const g = h('div', { class: 'pz-tgrid' });
     const fr = (v) => Math.round(v * 100000) / 1000 + 'fr'; // shares summing to 1 → 100fr: a sum under 1fr would leave space unused
     g.style.gridTemplateColumns = el.cols.map((v) => `minmax(0, ${fr(v)})`).join(' ');
-    g.style.gridTemplateRows = el.rows.map(fr).join(' ');
+    g.style.gridTemplateRows = el.rows.map((v) => `minmax(0, ${fr(v)})`).join(' ');
     if (line) { g.style.borderTop = line; g.style.borderLeft = line; }
     el.cells.forEach((row, r) => row.forEach((c, ci) => {
       const head = el.header && r === 0;
@@ -49,7 +49,8 @@
       if (fill) cell.style.background = PZ.color(fill, 'transparent');
       if (line) { cell.style.borderRight = line; cell.style.borderBottom = line; }
       cell.style.padding = (st.pad || 0) + 'px';
-      cell.style.justifyContent = st.valign === 'middle' ? 'center' : st.valign === 'bottom' ? 'flex-end' : 'flex-start';
+      // "safe": text taller than its cell shows its start, not its middle
+      cell.style.justifyContent = st.valign === 'middle' ? 'safe center' : st.valign === 'bottom' ? 'safe flex-end' : 'flex-start';
       const tx = h('div', { class: 'pz-text', spellcheck: 'false' });
       tx.innerHTML = PZ.sanitizeHtml(c.html);
       PZ.applyTextStyle(tx, st);

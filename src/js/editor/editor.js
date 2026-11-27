@@ -262,6 +262,14 @@
     if (c && !del) { if (kind === 'row') c.r = at; else c.c = at; } // the new row or column is the picked one
     checkCell();
   };
+  /** Add a row (kind 'row') under the last one or a column ('col') after the last one of the selected table. */
+  E.tableAdd = function (kind) {
+    const el = E.table();
+    if (!el || el.locked) return;
+    const n = kind === 'row' ? el.rows.length : el.cols.length;
+    if (n >= PZ.TABLE_MAX[kind + 's']) { PZ.toast(t('A table can have up to {rows} rows and {cols} columns.', PZ.TABLE_MAX)); return; }
+    E.update(kind === 'row' ? 'Add row' : 'Add column', () => PZ.tableInsert(el, kind, n), { refresh: 'stage thumb inspector' });
+  };
   /** Same width for every column (kind 'col') or same height for every row ('row') of the selected table. */
   E.tableEven = function (kind) {
     const el = E.table();
