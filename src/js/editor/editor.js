@@ -765,6 +765,10 @@
       if (e.code === 'KeyC') E.copyProps(); else E.pasteProps(null, { toast: true });
       return;
     }
+    if (mod && !e.altKey) { // bold / italic / underline (Ctrl+Shift+X: strikethrough) on the whole text of the selection
+      const fmt = e.shiftKey ? (e.code === 'KeyX' ? 'strike' : '') : ({ b: 'bold', i: 'italic', u: 'underline' })[k.toLowerCase()];
+      if (fmt) { if (PZ.edInspector.textShortcut(fmt)) e.preventDefault(); return; }
+    }
     if (mod && /^[cxv]$/i.test(k)) return; // handled by the copy / cut / paste events (they can carry images and text)
     if (mod && e.code === 'KeyG') { e.preventDefault(); if (e.shiftKey) E.ungroup(); else E.group(); return; }
     if (mod && k === ']') { e.preventDefault(); E.zorder(e.shiftKey ? 'front' : 'forward'); return; }

@@ -533,6 +533,8 @@
     'Undo / redo': 'Annuler / rétablir',
     'Copy / cut / paste (also images and text from other apps)': 'Copier / couper / coller (aussi des images et du texte d’autres applications)',
     'Select all': 'Tout sélectionner',
+    'Bold / italic / underline (selected words, or the whole text)': 'Gras / italique / souligné (mots sélectionnés, ou tout le texte)',
+    'Strikethrough': 'Barré',
     'Arrows (Shift)': 'Flèches (Maj)',
     'Nudge 1 px (10 px)': 'Décaler de 1 px (10 px)',
     'Enter / double-click': 'Entrée / double-clic',

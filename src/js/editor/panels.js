@@ -492,6 +492,22 @@
         ? h('p', { class: 'ed-hint ed-ts-note', text: t('Now custom: a setting of this text was changed, so it no longer follows {name}.', { name: styleNote.name }) }) : null));
   }
 
+  /**
+   * Ctrl+B / I / U on the selected elements while not typing: toggles bold, italic or underline on the whole
+   * text of texts, shapes, tables and charts (on for all unless all have it). 'strike' strikes the whole text
+   * of texts and shapes. Returns false when nothing selected takes it.
+   */
+  I.textShortcut = function (key) {
+    const takes = { bold: ['text', 'shape', 'table', 'chart'], italic: ['text', 'shape', 'table', 'chart'], underline: ['text', 'shape', 'table'], strike: ['text', 'shape'] }[key];
+    const els = E.sel.map(E.findDeep).filter((x) => x && !x.locked && x.style && takes.includes(x.type));
+    if (!els.length) return false;
+    if (key === 'strike') { els.forEach((x) => withEdit(x, () => PZ.edStage.execText('strikeThrough'))); return true; }
+    const on = !els.every((x) => x.style[key]);
+    const label = { bold: 'Bold', italic: 'Italic', underline: 'Underline' }[key];
+    E.update(label, () => els.forEach((x) => { x.style[key] = on; if (x.type !== 'chart') leaveStyle(x); }), { refresh: 'stage thumb inspector' });
+    return true;
+  };
+
   /** Run a rich-text command, entering edit mode with everything selected if needed. */
   function withEdit(el, fn) {
     if (E.editing && E.editing.id === el.id) { fn(); return; }

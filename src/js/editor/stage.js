@@ -835,6 +835,10 @@
       if (down || up) { e.preventDefault(); e.stopPropagation(); S.cellBelow(up ? -1 : 1, e.key === 'Enter'); return; }
     }
     if ((e.ctrlKey || e.metaKey) && !e.altKey && /^[zy]$/i.test(e.key) && undoMove(/y/i.test(e.key) || e.shiftKey)) { e.preventDefault(); e.stopPropagation(); return; }
+    if ((e.ctrlKey || e.metaKey) && !e.altKey) { // bold / italic / underline / strikethrough (Ctrl+Shift+X) of the selected words
+      const cmd = e.shiftKey ? (e.code === 'KeyX' ? 'strikeThrough' : '') : ({ b: 'bold', i: 'italic', u: 'underline' })[e.key.toLowerCase()];
+      if (cmd) { e.preventDefault(); e.stopPropagation(); S.execText(cmd); return; }
+    }
     if (((e.ctrlKey || e.metaKey) && /^[sop]$/i.test(e.key)) || e.key === 'F5') return; // save / open / print / present still work
     e.stopPropagation(); // keep the other editor shortcuts out of the text
   }

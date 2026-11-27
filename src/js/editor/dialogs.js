@@ -414,7 +414,7 @@
     const mod = PZ.isMac ? '⌘' : 'Ctrl', sh = t('Shift'), alt = PZ.isMac ? '⌥' : 'Alt';
     const rows = [ // both columns go through t() when shown
       ['Editor', ''], [mod + ' S', 'Save (to the opened file, or as a new file)'], [mod + ' O', 'Open a file'], [mod + ' Z / ' + mod + ' ' + sh + ' Z', 'Undo / redo'],
-      [mod + ' C / X / V', 'Copy / cut / paste (also images and text from other apps)'], [mod + ' ' + alt + ' C / V', 'Copy / paste properties (position, size, format…)'], [mod + ' D', 'Duplicate'], [mod + ' A', 'Select all'],
+      [mod + ' C / X / V', 'Copy / cut / paste (also images and text from other apps)'], [mod + ' ' + alt + ' C / V', 'Copy / paste properties (position, size, format…)'], [mod + ' B / I / U', 'Bold / italic / underline (selected words, or the whole text)'], [mod + ' ' + sh + ' X', 'Strikethrough'], [mod + ' D', 'Duplicate'], [mod + ' A', 'Select all'],
       [mod + ' G / ' + mod + ' ' + sh + ' G', 'Group / ungroup'], ['Double-click a group', 'Pick one of its elements (change it, type in it)'],
       ['Del', 'Delete'], ['Arrows (Shift)', 'Nudge 1 px (10 px)'], ['Enter / double-click', 'Edit text'], ['Tab / Shift Tab', 'Indent / outdent paragraphs and list items (while typing)'],['Tab / Shift Tab', 'Next / previous cell (typing in a table)'],['Enter / ↑ ↓', 'Cell below / above (typing in a table; Shift Enter: new line)'],['Enter / double-click', 'Crop the selected picture'],['Enter / double-click', 'Edit the data of the selected chart'], ['Esc', 'Stop editing / deselect'],
       [mod + ' ] / [', 'Forward / backward (Shift: front / back)'], ['T · I · R · E', 'Add text · image · rectangle · ellipse'], ['N', 'New slide'],
