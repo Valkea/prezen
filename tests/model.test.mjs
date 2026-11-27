@@ -521,3 +521,84 @@ test('removing an element from a group: a group of one is no group', () => {
   assert.deepEqual([a.x, a.y], [100, 100]);
   assert.ok(!s.els.includes(g));
 });
+
+// ---------------------------------------------------------------- tables
+test('tables: a new table is a full grid that survives normalisation', () => {
+  const d = PZ.newDoc();
+  const el = PZ.make.table(d, { rows: 2, cols: 3, x: 10, y: 20, w: 600, h: 200 });
+  assert.equal(el.cells.length, 2);
+  assert.ok(el.cells.every((r) => r.length === 3));
+  assert.equal(el.cols.length, 3);
+  d.slides[0].els.push(el);
+  el.cells[1][2].html = '<b>42</b>';
+  el.cells[0][0].fill = '#ff0000';
+  const once = plain(PZ.normalizeDoc(plain(d)));
+  assert.deepEqual(plain(once.slides[0].els[2]), plain(el));
+  assert.deepEqual(plain(PZ.normalizeDoc(once)), once);
+});
+
+test('tables: untrusted data gives a rectangular grid, clean text and sane sizes', () => {
+  const el = PZ.normalizeEl({ type: 'table', cells: [[{ html: '<img src=x onerror=alert(1)>a' }, { html: 'b' }], [{ html: 'c' }], 'junk'], cols: [1, -5], rows: 'x', fill: 'url(evil)', sw: 999 }, PZ.defaultTheme());
+  assert.equal(el.cells.length, 2);
+  assert.ok(el.cells.every((r) => r.length === 2));
+  assert.equal(el.cells[1][1].html, '');
+  assert.deepEqual(plain(el.cols), [0.5, 0.5]); // a bad weight: all even
+  assert.deepEqual(plain(el.rows), [0.5, 0.5]);
+  assert.equal(el.fill, '');
+  assert.equal(el.sw, 40);
+  const big = PZ.normalizeEl({ type: 'table', cells: Array.from({ length: 80 }, () => Array(40).fill({ html: '' })) }, PZ.defaultTheme());
+  assert.equal(big.cells.length, PZ.TABLE_MAX.rows);
+  assert.equal(big.cols.length, PZ.TABLE_MAX.cols);
+});
+
+test('tables: rows and columns are added and removed where asked', () => {
+  const d = PZ.newDoc();
+  const el = PZ.make.table(d, { rows: 2, cols: 2, h: 200, w: 400 });
+  el.cells[0][0].html = 'A'; el.cells[0][1].html = 'B'; el.cells[1][0].html = 'C'; el.cells[1][1].html = 'D';
+  assert.ok(PZ.tableInsert(el, 'row', 1));
+  assert.equal(el.h, 300, 'a new row adds its height');
+  assert.deepEqual(plain(el.cells.map((r) => r.map((c) => c.html))), [['A', 'B'], ['', ''], ['C', 'D']]);
+  assert.ok(PZ.tableInsert(el, 'col', 0));
+  assert.equal(el.w, 400, 'a new column shares the width');
+  assert.deepEqual(plain(el.cells.map((r) => r.map((c) => c.html))), [['', 'A', 'B'], ['', '', ''], ['', 'C', 'D']]);
+  assert.ok(Math.abs(el.cols.reduce((a, v) => a + v, 0) - 1) < 1e-3);
+  assert.ok(PZ.tableRemove(el, 'row', 1));
+  assert.equal(el.h, 200);
+  assert.ok(PZ.tableRemove(el, 'col', 0));
+  assert.deepEqual(plain(el.cells.map((r) => r.map((c) => c.html))), [['A', 'B'], ['C', 'D']]);
+  assert.ok(PZ.tableRemove(el, 'col', 1));
+  assert.equal(PZ.tableRemove(el, 'col', 0), false, 'the last column stays');
+  assert.deepEqual(plain(el.cells.map((r) => r.map((c) => c.html))), [['A'], ['C']]);
+});
+
+test('tables: moving a line keeps both sides above the minimum; even shares', () => {
+  const el = PZ.make.table(PZ.newDoc(), { rows: 2, cols: 3 });
+  PZ.tableMoveLine(el, 'col', 0, 0.1);
+  assert.ok(Math.abs(el.cols[0] - (1 / 3 + 0.1)) < 1e-3 && Math.abs(el.cols[1] - (1 / 3 - 0.1)) < 1e-3);
+  PZ.tableMoveLine(el, 'col', 0, 5, 0.05);
+  assert.ok(Math.abs(el.cols[1] - 0.05) < 1e-3);
+  PZ.tableEven(el, 'col');
+  assert.deepEqual(plain(el.cols), [0.3333, 0.3333, 0.3333]);
+});
+
+test('tables: fonts of cells count, group scaling reaches cells, properties paste between tables', () => {
+  const d = PZ.newDoc();
+  const a = PZ.make.table(d, { rows: 1, cols: 1 });
+  a.cells[0][0].html = '<span style="font-family: Lora; font-size: 20px">x</span>';
+  d.slides[0].els = [a];
+  assert.ok(PZ.usedFonts(d).includes('Lora'));
+  const b = PZ.make.table(d, { rows: 1, cols: 1, x: 500 });
+  d.slides[0].els.push(b);
+  const g = PZ.groupEls(d, d.slides[0], [a, b]);
+  PZ.resizeGroup(g, g.w * 2, g.h * 2, 2);
+  assert.match(g.els[0].cells[0][0].html, /font-size: 40px/);
+  const s = d.slides[0];
+  const [t1, t2] = PZ.ungroup(s, g);
+  t1.hfill = '#123456'; t1.sw = 7;
+  const p = PZ.propsOf(PZ.normalizeEl(plain(t1), d.theme));
+  assert.equal(p.cells, undefined);
+  assert.ok(PZ.pasteProps(d, s, t2, p, ['look']));
+  assert.equal(t2.hfill, '#123456');
+  assert.equal(t2.sw, 7);
+  assert.notEqual(t2.cells, t1.cells, 'content stays');
+});

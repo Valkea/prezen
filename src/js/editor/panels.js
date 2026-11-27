@@ -343,6 +343,7 @@
     if (el.type === 'icon') return t('Icon') + ' ' + (el.name || '');
     if (el.type === 'shape') return t((PZ.SHAPES[el.shape] || {}).name || 'Shape');
     if (el.type === 'group') return t('Group');
+    if (el.type === 'table') { const s = PZ.htmlToText(el.cells[0].map((c) => c.html).join(' ')); return s ? s.slice(0, 28) : t('Table'); }
     return t('Image');
   }
 
@@ -379,7 +380,7 @@
   }
 
   // ---------------------------------------------------------------- element
-  const typeName = (el) => ({ text: t('Text'), image: t('Image'), shape: t((PZ.SHAPES[el.shape] || {}).name || 'Shape'), icon: t('Icon'), group: t('Group') })[el.type];
+  const typeName = (el) => ({ text: t('Text'), image: t('Image'), shape: t((PZ.SHAPES[el.shape] || {}).name || 'Shape'), icon: t('Icon'), group: t('Group'), table: t('Table') })[el.type];
   // the box shadow is part of the element's look: it lives in its main style section
   const withShadow = (el, body) => { body.appendChild(ui.row(t('Shadow'), ui.select(el.shadow, Object.entries(PZ.SHADOWS).filter(([k2]) => k2 !== 'text').map(([k2, v]) => ({ value: k2, label: t(v.name) })), set('Shadow', (v) => { el.shadow = v; })))); return body; };
   /** The sections of an element's own look: text, shape, picture or icon. */
@@ -388,6 +389,7 @@
     if (el.type === 'shape') { pane.appendChild(ui.section('Shape', withShadow(el, shapeControls(el)), { open: true })); pane.appendChild(ui.section('Text in shape', textControls(el, false), { open: true })); }
     if (el.type === 'image') pane.appendChild(ui.section('Image', withShadow(el, imageControls(el)), { open: true }));
     if (el.type === 'icon') pane.appendChild(ui.section('Icon', withShadow(el, iconControls(el)), { open: true }));
+    if (el.type === 'table') { pane.appendChild(ui.section('Table', withShadow(el, tableControls(el)), { open: true })); pane.appendChild(ui.section('Text in table', textControls(el, false), { open: true })); }
     if (el.type === 'group') {
       pane.appendChild(ui.section('Group', withShadow(el, h('div', null,
         h('p', { class: 'ed-hint', text: t('Moves, resizes, turns and animates its {n} elements as one. Double-click one of them to change it or edit its text.', { n: el.els.length }) }),
@@ -435,7 +437,7 @@
       live(label, () => { st[key] = v; leaveStyle(el); }, false);
       if (done) E.refresh('inspector');
     };
-    if (!isText) box.appendChild(h('p', { class: 'ed-hint', text: t('Double-click the shape (or press Enter) to type in it.') }));
+    if (!isText) box.appendChild(h('p', { class: 'ed-hint', text: el.type === 'table' ? t('Double-click a cell (or press Enter) to type in it; Tab goes to the next cell.') : t('Double-click the shape (or press Enter) to type in it.') }));
     if (isText) box.appendChild(textStyleControls(el));
     box.appendChild(ui.row(t('Font'), ui.pick(st.font, fontOptions(), styleOrSel('Font', 'font', 'fontName'), Object.assign({
       cls: 'ed-font-select',
@@ -469,7 +471,7 @@
         ui.number(st.pad, set('Padding', (v) => { st.pad = v; }), { min: 0, max: 400, label: t('pad') }),
         st.bg ? ui.number(st.radius, set('Corner radius', (v) => { st.radius = v; }), { min: 0, max: 1000, label: t('rad') }) : null));
       box.appendChild(ui.row(t('Auto height'), ui.toggle(el.autoH, set('Auto height', (v) => { el.autoH = v; }, true), t('Grow with the text'))));
-    } else box.appendChild(ui.row(t('Padding'), ui.number(st.pad, set('Padding', (v) => { st.pad = v; }), { min: 0, max: 400, unit: 'px' })));
+    } else box.appendChild(ui.row(el.type === 'table' ? t('Cell padding') : t('Padding'), ui.number(st.pad, set('Padding', (v) => { st.pad = v; }), { min: 0, max: 400, unit: 'px' })));
     box.appendChild(h('p', { class: 'ed-hint', text: t('Select words while editing to style only them.') }));
     return box;
   }
@@ -573,6 +575,35 @@
           : h('button', { class: 'ui-btn ui-small', title: t('Crop with the mouse on the slide (Enter or double-click)'), onClick: () => PZ.edStage.startCrop(el.id) }, PZ.icon('crop'), h('span', { text: t('Crop on slide') })),
         h('button', { class: 'ui-btn ui-small', text: t('Fit frame to picture'), title: t('Change the frame height so the whole kept part shows, without empty space'), onClick: fitFrame }),
         el.crop ? h('button', { class: 'ui-btn ui-small ui-ghost', text: t('Reset crop'), onClick: () => live('Reset crop', () => { el.crop = null; }, true) }) : null));
+  }
+
+  /** Rows and columns (at the picked cell, else at the end), and the table's colours and lines. */
+  function tableControls(el) {
+    const tc = E.tcell && E.tcell.id === el.id ? E.tcell : null;
+    const cell = tc && el.cells[tc.r] && el.cells[tc.r][tc.c];
+    const op = (icon, title, o) => ui.iconBtn(icon, t(title), () => E.tableOp(o));
+    const box = h('div', null,
+      h('p', { class: 'ed-hint', text: tc ? t('Cell: row {r}, column {c}. Row and column buttons act here.', { r: tc.r + 1, c: tc.c + 1 })
+        : t('{rows} rows × {cols} columns. Click a cell to pick where rows and columns go (else at the end).', { rows: el.rows.length, cols: el.cols.length }) }),
+      ui.row(t('Rows'), h('div', { class: 'ui-btn-group' }, op('row-above', 'Insert row above', 'row-above'), op('row-below', 'Insert row below', 'row-below'), op('row-del', 'Delete row', 'del-row')),
+        h('span', { class: 'ed-mini-label', text: String(el.rows.length) })),
+      ui.row(t('Columns'), h('div', { class: 'ui-btn-group' }, op('col-left', 'Insert column left', 'col-left'), op('col-right', 'Insert column right', 'col-right'), op('col-del', 'Delete column', 'del-col')),
+        h('span', { class: 'ed-mini-label', text: String(el.cols.length) })),
+      ui.row(t('Sizes'), h('div', { class: 'ui-btn-row' },
+        h('button', { class: 'ui-btn ui-small', text: t('Even columns'), title: t('Same width for every column'), onClick: () => E.tableEven('col') }),
+        h('button', { class: 'ui-btn ui-small', text: t('Even rows'), title: t('Same height for every row'), onClick: () => E.tableEven('row') }))),
+      ui.row(t('Header row'), ui.toggle(el.header, set('Header row', (v) => { el.header = v; }, true), t('First row stands out'))),
+      el.header ? ui.row(t('Header'), ui.color(el.hfill, set('Header colour', (v) => { el.hfill = v; }), { allowNone: true, palette: [E.doc.theme.accent, E.doc.theme.accent2, E.doc.theme.color], title: t('Header fill') }),
+        ui.color(el.hcolor, set('Header text colour', (v) => { el.hcolor = v || '#ffffff'; }), { palette: ['#ffffff', E.doc.theme.color], title: t('Header text colour') })) : null,
+      ui.row(t('Cells'), ui.color(el.fill, set('Cell colour', (v) => { el.fill = v; }), { allowNone: true, palette: ['#ffffff', E.doc.theme.bg], title: t('Cell fill') }),
+        h('span', { class: 'ed-mini-label', text: t('bands') }), ui.color(el.band, set('Band colour', (v) => { el.band = v; }), { allowNone: true, palette: ['#f1f3f8', E.doc.theme.bg], title: t('Every other row (none: all rows alike)') })),
+      ui.row(t('Lines'), ui.color(el.stroke, set('Line colour', (v) => { el.stroke = v; }), { allowNone: true, palette: ['#d5d9e2', E.doc.theme.color], title: t('Line colour') }),
+        ui.number(el.sw, set('Line width', (v) => { el.sw = v; }), { min: 0, max: 40, label: t('w') })));
+    if (cell) {
+      box.appendChild(ui.row(t('This cell'), ui.color(cell.fill || '', set('Cell colour', (v) => { if (v) cell.fill = v; else delete cell.fill; }, true), { allowNone: true, palette: [E.doc.theme.accent, E.doc.theme.accent2, '#f1f3f8'], title: t('Fill of the picked cell only (none: the table colours)') })));
+    }
+    box.appendChild(h('p', { class: 'ed-hint', text: t('Drag the lines between cells to resize columns and rows.') }));
+    return box;
   }
 
   function iconControls(el) {

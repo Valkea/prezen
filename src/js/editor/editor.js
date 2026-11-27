@@ -6,7 +6,7 @@
   const ALT = PZ.isMac ? '⌥' : 'Alt+';
 
   const E = (PZ.ed = {
-    doc: null, cur: 0, sel: [], inner: null, undoStack: [], redoStack: [], editing: null, clipboard: null, propClip: null,
+    doc: null, cur: 0, sel: [], inner: null, tcell: null, undoStack: [], redoStack: [], editing: null, clipboard: null, propClip: null,
     fileHandle: null, fileName: '', mode: 'browser', dirty: false, zoom: 'fit', saveState: '', isSample: false,
   });
   /** Shortcuts of "Copy / Paste properties", as shown in menus and tooltips. */
@@ -25,6 +25,19 @@
     const g = E.inner && E.one();
     return g && g.type === 'group' ? PZ.findEl(g.els, E.inner) : null;
   };
+  /** The table the row and column commands act on: the selected one, or the one picked inside the selected group. */
+  E.table = function () {
+    const el = E.innerEl() || E.one();
+    return el && el.type === 'table' ? el : null;
+  };
+  /** E.tcell: {id, r, c}, the cell of a table last clicked or typed in (row / column commands act there). It goes when
+   *  its table is no longer the selection, and follows the table when rows or columns go. */
+  function checkCell() {
+    const c = E.tcell, top = E.one();
+    const el = c && top && (top.id === c.id ? top : top.type === 'group' ? PZ.findEl(top.els, c.id) : null);
+    if (!el || el.type !== 'table') { E.tcell = null; return; }
+    c.r = PZ.clamp(c.r, 0, el.rows.length - 1); c.c = PZ.clamp(c.c, 0, el.cols.length - 1);
+  }
 
   function snap() { return JSON.stringify(E.doc, function (k, v) { return k === 'assets' && this === E.doc ? undefined : v; }); }
   function restore(s) { const assets = E.doc.assets; E.doc = JSON.parse(s); E.doc.assets = assets; }
@@ -55,6 +68,7 @@
     E.cur = PZ.clamp(E.cur, 0, E.doc.slides.length - 1);
     E.sel = E.sel.filter((id) => E.find(id));
     if (!E.innerEl()) E.inner = null;
+    checkCell();
     E.setDirty(true);
     E.refresh(parts);
     E.autosave();
@@ -100,12 +114,13 @@
     E.sel = ids.filter((id) => E.find(id));
     E.inner = (o && o.inner) || null;
     if (!E.innerEl()) E.inner = null;
+    checkCell();
     E.refresh('overlay inspector');
   };
   E.goSlide = function (i) {
     if (E.editing) PZ.edStage.endEdit();
     if (i < 0 || i >= E.doc.slides.length) return;
-    E.cur = i; E.sel = []; E.inner = null;
+    E.cur = i; E.sel = []; E.inner = null; E.tcell = null;
     E.refresh('stage inspector status');
     PZ.edSlides.markCurrent();
   };
@@ -217,6 +232,53 @@
     if (at) { box.x = Math.round(at.x - w / 2); box.y = Math.round(at.y - hh / 2); }
     insert(PZ.make.image(d, Object.assign(box, { src: ref })), 'Add image');
   };
+
+  /** New table of rows × cols cells, centred, with a header row. */
+  E.insertTable = function (rows, cols) {
+    const d = E.doc;
+    const st = PZ.defaultTextStyle(d.theme, { size: Math.round(d.h * 0.03), pad: 14 });
+    const w = Math.round(Math.min(d.w * 0.8, Math.max(d.w * 0.4, cols * d.w * 0.16)));
+    const hh = Math.round(rows * (st.size * st.lh + 2 * st.pad + 8));
+    const el = insert(PZ.make.table(d, Object.assign(center(w, hh), { rows, cols })), 'Add table');
+    E.tcell = { id: el.id, r: 0, c: 0 };
+    setTimeout(() => PZ.edStage.startEdit(el.id, true, null, [0, 0]), 30);
+  };
+
+  /** Row / column commands on the selected table, at its picked cell (else at the end): 'row-above', 'row-below',
+   *  'col-left', 'col-right', 'del-row', 'del-col'. */
+  E.tableOp = function (op) {
+    const el = E.table();
+    if (!el || el.locked) return;
+    const c = E.tcell && E.tcell.id === el.id ? E.tcell : null;
+    const r = c ? c.r : el.rows.length - 1, col = c ? c.c : el.cols.length - 1;
+    const kind = /row/.test(op) ? 'row' : 'col';
+    const at = op === 'row-above' ? r : op === 'row-below' ? r + 1 : op === 'col-left' ? col : op === 'col-right' ? col + 1 : kind === 'row' ? r : col;
+    const del = op.startsWith('del');
+    const n = kind === 'row' ? el.rows.length : el.cols.length;
+    if (del && n < 2) { PZ.toast(kind === 'row' ? t('A table keeps at least one row: delete the table instead.') : t('A table keeps at least one column: delete the table instead.')); return; }
+    if (!del && n >= PZ.TABLE_MAX[kind + 's']) { PZ.toast(t('A table can have up to {rows} rows and {cols} columns.', PZ.TABLE_MAX)); return; }
+    const labels = { 'row-above': 'Insert row', 'row-below': 'Insert row', 'col-left': 'Insert column', 'col-right': 'Insert column', 'del-row': 'Delete row', 'del-col': 'Delete column' };
+    E.update(labels[op], () => { if (del) PZ.tableRemove(el, kind, at); else PZ.tableInsert(el, kind, at); }, { refresh: 'stage thumb inspector' });
+    if (c && !del) { if (kind === 'row') c.r = at; else c.c = at; } // the new row or column is the picked one
+    checkCell();
+  };
+  /** Same width for every column (kind 'col') or same height for every row ('row') of the selected table. */
+  E.tableEven = function (kind) {
+    const el = E.table();
+    if (!el || el.locked) return;
+    const ws = kind === 'col' ? el.cols : el.rows;
+    if (ws.every((v) => Math.abs(v - ws[0]) < 1e-3)) return; // already even: no empty undo step
+    E.update(kind === 'col' ? 'Even columns' : 'Even rows', () => PZ.tableEven(el, kind), { refresh: 'stage thumb inspector' });
+  };
+  /** Menu items of the row / column commands (right-click on a cell). */
+  E.tableMenuItems = () => [
+    { label: t('Insert row above'), icon: 'row-above', run: () => E.tableOp('row-above') },
+    { label: t('Insert row below'), icon: 'row-below', run: () => E.tableOp('row-below') },
+    { label: t('Insert column left'), icon: 'col-left', run: () => E.tableOp('col-left') },
+    { label: t('Insert column right'), icon: 'col-right', run: () => E.tableOp('col-right') },
+    { label: t('Delete row'), icon: 'row-del', danger: true, disabled: E.table() && E.table().rows.length < 2, run: () => E.tableOp('del-row') },
+    { label: t('Delete column'), icon: 'col-del', danger: true, disabled: E.table() && E.table().cols.length < 2, run: () => E.tableOp('del-col') },
+  ];
 
   E.addSlide = function (layout, after) {
     const s = PZ.newSlide(E.doc, layout || 'title-content');
@@ -573,6 +635,24 @@
       .concat(['-', { label: t('Edit text styles…'), icon: 'sliders', run: () => PZ.edDialogs.textStyles() }]));
   }
 
+  /** Toolbar picker of a new table's size: hover the grid, click to insert. */
+  function tableMenu(anchor) {
+    const R = 8, C = 10;
+    const label = h('div', { class: 'ui-menu-head', text: t('Table') });
+    const grid = h('div', { class: 'ed-tpick', style: { gridTemplateColumns: `repeat(${C}, 20px)` } });
+    const show = (r, c) => {
+      PZ.$$('.ed-tpick-c', grid).forEach((n) => n.classList.toggle('ed-on', +n.dataset.r <= r && +n.dataset.c <= c));
+      label.textContent = r ? t('{rows} × {cols} table', { rows: r, cols: c }) : t('Table');
+    };
+    for (let r = 1; r <= R; r++) for (let c = 1; c <= C; c++) {
+      grid.appendChild(h('button', { class: 'ed-tpick-c', dataset: { r: String(r), c: String(c) }, 'aria-label': t('{rows} × {cols} table', { rows: r, cols: c }),
+        onMouseenter: () => show(r, c), onFocus: () => show(r, c), onClick: () => { pop.close(); E.insertTable(r, c); } }));
+    }
+    grid.addEventListener('mouseleave', () => show(0, 0));
+    const pop = ui.popover(anchor, h('div', { class: 'ed-pop-pad' }, label, grid,
+      h('p', { class: 'ed-hint', text: t('Add rows and columns later from the table panel or a right-click on a cell.') })));
+  }
+
   function shapesMenu(anchor) {
     const grid = h('div', { class: 'ed-shape-grid' });
     for (const [kind, def] of Object.entries(PZ.SHAPES)) {
@@ -599,6 +679,7 @@
         tb('chevron-down', '', (a) => textMenu(a), { cls: 'ed-tb-more', title: t('Add a title, a heading… (text styles)') }),
         tb('image', t('Image'), () => PZ.edDialogs.image({ onPick: (ref) => E.insertImage(ref) }), { title: t('Add image (I)') }),
         tb('shapes', t('Shapes'), (a) => shapesMenu(a)),
+        tb('table', t('Table'), (a) => tableMenu(a), { title: t('Add table') }),
         tb('star', t('Icons'), () => PZ.edDialogs.icons({ onPick: (svg, name) => E.insertIcon(svg, name) })),
         tb('sparkles', t('Animations'), () => PZ.edStudio.open(), { title: t('Transition & animation studio') })),
       h('div', { class: 'ed-grow' }),
@@ -663,7 +744,7 @@
     if ((k === 'PageUp' || (k === 'ArrowUp' && !E.sel.length)) && E.cur > 0) { e.preventDefault(); E.goSlide(E.cur - 1); return; }
     if (k === 'Enter' && E.sel.length === 1) {
       const el = E.one();
-      if (el.type === 'text' || el.type === 'shape') { e.preventDefault(); PZ.edStage.startEdit(el.id); } else if (el.type === 'image' && el.src) { e.preventDefault(); PZ.edStage.startCrop(el.id); }
+      if (el.type === 'text' || el.type === 'shape' || el.type === 'table') { e.preventDefault(); PZ.edStage.startEdit(el.id); } else if (el.type === 'image' && el.src) { e.preventDefault(); PZ.edStage.startCrop(el.id); }
       return;
     }
     if (mod || e.altKey) return;

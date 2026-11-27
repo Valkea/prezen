@@ -32,6 +32,34 @@
     return box;
   }
 
+  /** .pz-tgrid (a CSS grid: one track per column and row, shares of the box) > .pz-cell (data-cell="r,c") > .pz-text.
+   *  The lines are the right and bottom borders of the cells and the top and left borders of the grid. A row whose
+   *  text does not fit grows (grid rows are at least their content), the grid then overflows the box. */
+  function tableGrid(el, mode) {
+    const st = el.style, bw = el.sw || 0, line = bw && el.stroke ? `${bw}px solid ${PZ.color(el.stroke, '#000')}` : '';
+    const g = h('div', { class: 'pz-tgrid' });
+    const fr = (v) => Math.round(v * 100000) / 1000 + 'fr'; // shares summing to 1 → 100fr: a sum under 1fr would leave space unused
+    g.style.gridTemplateColumns = el.cols.map((v) => `minmax(0, ${fr(v)})`).join(' ');
+    g.style.gridTemplateRows = el.rows.map(fr).join(' ');
+    if (line) { g.style.borderTop = line; g.style.borderLeft = line; }
+    el.cells.forEach((row, r) => row.forEach((c, ci) => {
+      const head = el.header && r === 0;
+      const fill = c.fill || (head ? el.hfill : (el.band && (r - (el.header ? 1 : 0)) % 2 === 1 ? el.band : el.fill));
+      const cell = h('div', { class: 'pz-cell' + (head ? ' pz-th' : ''), dataset: { cell: r + ',' + ci } });
+      if (fill) cell.style.background = PZ.color(fill, 'transparent');
+      if (line) { cell.style.borderRight = line; cell.style.borderBottom = line; }
+      cell.style.padding = (st.pad || 0) + 'px';
+      cell.style.justifyContent = st.valign === 'middle' ? 'center' : st.valign === 'bottom' ? 'flex-end' : 'flex-start';
+      const tx = h('div', { class: 'pz-text', spellcheck: 'false' });
+      tx.innerHTML = PZ.sanitizeHtml(c.html);
+      PZ.applyTextStyle(tx, st);
+      if (head) { tx.style.fontWeight = '700'; tx.style.color = PZ.color(el.hcolor, '#fff'); }
+      cell.appendChild(tx);
+      g.appendChild(cell);
+    }));
+    return g;
+  }
+
   function filters(f) {
     if (!f) return '';
     const parts = [];
@@ -135,6 +163,9 @@
       }
       if (sh && sh.drop) body.style.filter = sh.drop;
       body.appendChild(ic);
+    } else if (el.type === 'table') {
+      body.appendChild(tableGrid(el, mode));
+      if (sh && sh.box) body.firstChild.style.boxShadow = sh.box;
     } else if (el.type === 'group') {
       // its elements, placed in its box: they turn, fade and animate with it
       if (sh && sh.drop) body.style.filter = sh.drop;

@@ -30,6 +30,9 @@
   and paste any of them on other elements, on any slide (<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>C</kbd> / <kbd>V</kbd>).
 - 🧩 **Groups.** Group elements (<kbd>Ctrl</kbd>+<kbd>G</kbd>) to move, resize, turn, fade and animate them as one;
   double-click inside a group to change one of its elements or type in it. <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>G</kbd> ungroups.
+- 🧮 **Tables.** Insert a table from the toolbar (pick its size on the grid), type in its cells (<kbd>Tab</kbd> goes to the next
+  cell and adds a row at the end), add or delete rows and columns from the panel or a right-click on a cell, drag the lines
+  between cells to resize columns and rows. Header row, banded rows, line and cell colours.
 - 📄 **PDF import.** Bring in the pages of a PDF (Beamer, Keynote, PowerPoint or Google Slides export…) as new slides,
   **editable** (text boxes with their fonts, colours and line breaks, pictures you can move, the rest as the slide
   background) or as **pictures** (each page exactly as in the PDF).

@@ -75,10 +75,10 @@
     const set = new Set([doc.theme && doc.theme.font].filter(Boolean));
     PZ.eachEl(doc, (el) => {
       if (el.style && el.style.font) set.add(el.style.font);
-      if (el.html) {
+      for (const html of PZ.elHtmls(el)) {
         const re = /font-family:\s*([^;"]+)/gi;
         let m;
-        while ((m = re.exec(el.html))) m[1].split(',').forEach((f) => set.add(f.trim().replace(/^['"]|['"]$/g, '').replace(/&quot;/g, '')));
+        while ((m = re.exec(html))) m[1].split(',').forEach((f) => set.add(f.trim().replace(/^['"]|['"]$/g, '').replace(/&quot;/g, '')));
       }
     });
     return Array.from(set).filter((n) => FONT_BY_NAME.has(n));
@@ -241,8 +241,9 @@
     { id: 'pos', name: 'Position' }, { id: 'size', name: 'Size' }, { id: 'rot', name: 'Rotation' },
     { id: 'text', name: 'Text format' }, { id: 'look', name: 'Appearance' }, { id: 'anim', name: 'Animation' },
   ];
-  const LOOK_KEYS = { text: [], shape: ['fill', 'fill2', 'gangle', 'stroke', 'sw', 'dash', 'radius'], image: ['radius', 'bw', 'bc', 'filters'], icon: ['color', 'sw'], group: [] };
-  const CONTENT_KEYS = ['id', 'html', 'src', 'svg', 'name', 'alt', 'crop', 'link', 'locked', 'els'];
+  const LOOK_KEYS = { text: [], shape: ['fill', 'fill2', 'gangle', 'stroke', 'sw', 'dash', 'radius'], image: ['radius', 'bw', 'bc', 'filters'], icon: ['color', 'sw'], group: [],
+    table: ['header', 'hfill', 'hcolor', 'fill', 'band', 'stroke', 'sw'] };
+  const CONTENT_KEYS = ['id', 'html', 'src', 'svg', 'name', 'alt', 'crop', 'link', 'locked', 'els', 'cells'];
 
   /** What "Copy properties" keeps of an element: everything but its content. */
   PZ.propsOf = function (el) {
@@ -362,7 +363,89 @@
       stroke: '', sw: 0, dash: '', radius: 0, html: '' }, o, { style: styleOf(doc, o, SHAPE_TEXT) })),
     icon: (doc, o) => base('icon', Object.assign({ svg: '', name: '', color: (doc.theme && doc.theme.accent) || '#5b5bf0', sw: 0 }, o)),
     group: (doc, o) => base('group', Object.assign({ els: [] }, o)),
+    /** o.rows / o.cols: how many (default 3 × 3), or the size weights of each; o.cells: the content, row by row. */
+    table: (doc, o) => {
+      o = Object.assign({}, o);
+      const nr = Array.isArray(o.rows) ? o.rows.length : PZ.clamp(Math.round(N(o.rows, 3)), 1, PZ.TABLE_MAX.rows);
+      const nc = Array.isArray(o.cols) ? o.cols.length : PZ.clamp(Math.round(N(o.cols, 3)), 1, PZ.TABLE_MAX.cols);
+      const th = doc.theme || {};
+      const el = base('table', Object.assign({
+        header: true, hfill: th.accent || '#5b5bf0', hcolor: '#ffffff', fill: '#ffffff', band: '#f1f3f8', stroke: '#d5d9e2', sw: 2,
+      }, o, {
+        rows: norm1(Array.isArray(o.rows) ? o.rows : Array(nr).fill(1)), cols: norm1(Array.isArray(o.cols) ? o.cols : Array(nc).fill(1)),
+        cells: Array.from({ length: nr }, (_, r) => Array.from({ length: nc }, (_, c) => ({ html: (o.cells && o.cells[r] && o.cells[r][c] && o.cells[r][c].html) || '' }))),
+        style: styleOf(doc, o, { size: Math.round(((doc.h || 1080) * 0.03)), pad: 14, valign: 'middle', lh: 1.25 }),
+      }));
+      return el;
+    },
   };
+
+  // ---------------------------------------------------------------- tables
+  /* A table is one element: a grid of cells (cells[row][col] = {html, fill?}) whose column widths and row heights are
+   * shares of its box (cols / rows: weights summing to 1). One text format (style) for all cells; the first row can
+   * be a header (its fill and text colour), the other rows can alternate with a band colour. A row whose text needs
+   * more room grows, and the editor then grows the table's height. */
+  PZ.TABLE_MAX = { rows: 50, cols: 20 };
+  const norm1 = (ws) => { const s = ws.reduce((a, v) => a + v, 0) || 1; return ws.map((v) => Math.round((v / s) * 10000) / 10000); };
+
+  /** Add an empty row (kind 'row') or column ('col') at index i (0 = first, its count = after the last).
+   * A new row makes the table taller by its height (the other rows keep theirs); a new column shares the width.
+   * Returns false when the table is at its maximum size. */
+  PZ.tableInsert = function (el, kind, i) {
+    if (kind === 'row') {
+      if (el.rows.length >= PZ.TABLE_MAX.rows) return false;
+      i = PZ.clamp(i, 0, el.rows.length);
+      const share = 1 / el.rows.length, hh = el.h;
+      el.rows.splice(i, 0, share);
+      el.rows = norm1(el.rows);
+      el.h = Math.round(hh * (1 + share));
+      el.cells.splice(i, 0, el.cols.map(() => ({ html: '' })));
+    } else {
+      if (el.cols.length >= PZ.TABLE_MAX.cols) return false;
+      i = PZ.clamp(i, 0, el.cols.length);
+      el.cols.splice(i, 0, 1 / el.cols.length);
+      el.cols = norm1(el.cols);
+      el.cells.forEach((row) => row.splice(i, 0, { html: '' }));
+    }
+    return true;
+  };
+
+  /** Remove row or column i. The table gets shorter by that row; the other columns share the width of a removed one.
+   * Returns false for the last row or column (delete the table instead). */
+  PZ.tableRemove = function (el, kind, i) {
+    const list = kind === 'row' ? el.rows : el.cols;
+    if (list.length < 2 || i < 0 || i >= list.length) return false;
+    if (kind === 'row') {
+      el.h = Math.max(8, Math.round(el.h * (1 - el.rows[i])));
+      el.rows.splice(i, 1);
+      el.cells.splice(i, 1);
+    } else {
+      el.cols.splice(i, 1);
+      el.cells.forEach((row) => row.splice(i, 1));
+    }
+    if (kind === 'row') el.rows = norm1(el.rows); else el.cols = norm1(el.cols);
+    return true;
+  };
+
+  /** Move the line between track i and i+1 (kind 'row' | 'col') by d, a share of the table's size; each keeps min. */
+  PZ.tableMoveLine = function (el, kind, i, d, min) {
+    const ws = kind === 'row' ? el.rows : el.cols;
+    if (i < 0 || i >= ws.length - 1) return;
+    min = min == null ? 0.02 : min;
+    const pair = ws[i] + ws[i + 1];
+    const a = PZ.clamp(ws[i] + d, Math.min(min, pair / 2), pair - Math.min(min, pair / 2));
+    ws[i] = Math.round(a * 10000) / 10000;
+    ws[i + 1] = Math.round((pair - a) * 10000) / 10000;
+  };
+
+  /** Give every column (or row) the same share. */
+  PZ.tableEven = function (el, kind) {
+    const n = (kind === 'row' ? el.rows : el.cols).length;
+    if (kind === 'row') el.rows = norm1(Array(n).fill(1)); else el.cols = norm1(Array(n).fill(1));
+  };
+
+  /** Every rich text of an element: its own, or the text of each cell of a table. */
+  PZ.elHtmls = (el) => (el.type === 'table' ? el.cells.flat().map((c) => c.html) : el.html ? [el.html] : []);
 
   // ---------------------------------------------------------------- groups
   /* A group is one element made of others: selected, moved, resized, turned, faded and animated as a whole.
@@ -441,7 +524,9 @@
       e.style.size = PZ.clamp(sc(e.style.size), 4, 1000); e.style.pad = sc(e.style.pad); e.style.radius = sc(e.style.radius); e.style.ls = sc(e.style.ls);
       delete e.ts; // the text no longer has its style's size
     }
-    if (e.html) e.html = e.html.replace(/font-size:\s*([\d.]+)px/gi, (m, v) => 'font-size: ' + sc(+v) + 'px');
+    const fs = (html) => html.replace(/font-size:\s*([\d.]+)px/gi, (m, v) => 'font-size: ' + sc(+v) + 'px');
+    if (e.html) e.html = fs(e.html);
+    if (e.type === 'table') { e.cells.forEach((row) => row.forEach((c) => { c.html = fs(c.html); })); e.sw = sc(e.sw); }
     if (e.type === 'shape') { e.sw = sc(e.sw); e.radius = sc(e.radius); }
     if (e.type === 'image') { e.bw = sc(e.bw); e.radius = sc(e.radius); }
   }
@@ -559,7 +644,7 @@
   ];
 
   // ---------------------------------------------------------------- validation (shared links and files are untrusted)
-  const TYPES = new Set(['text', 'image', 'shape', 'icon', 'group']);
+  const TYPES = new Set(['text', 'image', 'shape', 'icon', 'group', 'table']);
   const GROUP_DEPTH = 8;
   const ALIGN = new Set(['left', 'center', 'right', 'justify']);
   const VALIGN = new Set(['top', 'middle', 'bottom']);
@@ -631,9 +716,35 @@
       // inside a group, the elements move and animate with it (no animation or lock of their own); an empty group
       // is kept here (copied properties have no elements) and dropped from slides by normalizeSlide
       el.els = normEls(e.els, theme, depth + 1).map((c) => Object.assign(c, { anim: null, locked: false }));
-    }
+    } else if (e.type === 'table') normTable(el, e, theme);
     return el;
   };
+
+  /** Size weights of a table's rows or columns: n positive shares summing to 1 (equal ones when unusable). */
+  function normTracks(ws, n) {
+    ws = Array.isArray(ws) ? ws.slice(0, n).map((v) => (isFinite(v) && v > 0 ? +v : 0)) : [];
+    while (ws.length < n) ws.push(0);
+    const s = ws.reduce((a, v) => a + v, 0);
+    if (!s || ws.some((v) => !v)) return norm1(Array(n).fill(1));
+    return norm1(ws);
+  }
+  /** A table: a full grid of cells (missing ones empty), at most TABLE_MAX, its tracks matching the grid. */
+  function normTable(el, e, theme) {
+    const raw = Array.isArray(e.cells) ? e.cells.filter(Array.isArray).slice(0, PZ.TABLE_MAX.rows) : [];
+    const nr = PZ.clamp(raw.length || (Array.isArray(e.rows) ? e.rows.length : 0) || 1, 1, PZ.TABLE_MAX.rows);
+    const nc = PZ.clamp(Math.max(0, ...raw.map((r) => r.length)) || (Array.isArray(e.cols) ? e.cols.length : 0) || 1, 1, PZ.TABLE_MAX.cols);
+    el.rows = normTracks(e.rows, nr);
+    el.cols = normTracks(e.cols, nc);
+    el.cells = Array.from({ length: nr }, (_, r) => Array.from({ length: nc }, (_, c) => {
+      const x = raw[r] && raw[r][c] && typeof raw[r][c] === 'object' ? raw[r][c] : {};
+      const cell = { html: S(x.html, '', 20000) };
+      if (C(x.fill, '')) cell.fill = x.fill;
+      return cell;
+    }));
+    el.header = e.header !== false; el.hfill = C(e.hfill, ''); el.hcolor = C(e.hcolor, '#ffffff');
+    el.fill = C(e.fill, ''); el.band = C(e.band, ''); el.stroke = C(e.stroke, ''); el.sw = PZ.clamp(N(e.sw, 0), 0, 40);
+    el.style = normStyle(e.style, theme, { size: 32, pad: 14, valign: 'middle' });
+  }
 
   /** Elements of a slide or a group: valid ones only, groups with at least one element. */
   function normEls(list, theme, depth) {

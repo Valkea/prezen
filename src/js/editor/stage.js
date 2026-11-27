@@ -152,10 +152,20 @@
     if (ch && Math.abs(ch - el.h) > 1) { el.h = ch; PZ.placeElement(node || nodeOf(el.id), el); return true; }
     return false;
   }
+  /** A table grows when the text of its rows needs more height than it has (it never shrinks by itself). */
+  function fitTable(el, node) {
+    if (el.type !== 'table') return false;
+    node = node || nodeOf(el.id);
+    const g = node && node.querySelector('.pz-tgrid');
+    if (!g) return false;
+    const need = Math.ceil(g.scrollHeight + (parseFloat(g.style.borderTopWidth) || 0));
+    if (need > el.h + 1) { el.h = need; PZ.placeElement(node, el); return true; }
+    return false;
+  }
   function fitTexts() {
     let changed = false;
     const s = E.slide();
-    s.els.forEach((top) => PZ.walkEl(top, (el) => { if (fitText(el)) changed = true; }));
+    s.els.forEach((top) => PZ.walkEl(top, (el) => { if (fitText(el) || fitTable(el)) changed = true; }));
     if (PZ.fitGroups(s)) { changed = true; s.els.forEach(placeDeep); } // a group's box follows its texts
     if (changed) { S.renderOverlay(); E.refresh('thumb'); }
   }
@@ -197,6 +207,7 @@
         f.appendChild(h('div', { class: 'ed-rot', dataset: { handle: 'rot' }, title: t('Rotate (Shift: 15° steps)') }));
         f.appendChild(h('div', { class: 'ed-size-tag', text: `${Math.round(el.w)} × ${Math.round(el.h)}${el.rot ? ' · ' + Math.round(el.rot) + '°' : ''}` }));
       }
+      if (single && el.type === 'table' && !inner) tableOverlay(el, f, !el.locked && !E.editing);
       if (el.locked) f.appendChild(h('div', { class: 'ed-lock-tag' }, PZ.icon('lock')));
       if (el.anim) f.appendChild(h('div', { class: 'ed-anim-tag', title: t('Animated') }, PZ.icon('sparkles')));
       overlay.appendChild(f);
@@ -210,6 +221,83 @@
     if (home) overlay.appendChild(h('div', { class: 'ed-home' + (home.on ? ' ed-on' : ''), style: { left: home.x * k + 'px', top: home.y * k + 'px', width: home.w * k + 'px', height: home.h * k + 'px' } },
       h('span', { class: 'ed-home-tag' }, PZ.icon('map-pin'), h('span', { text: t('{name} position', { name: PZ.edInspector.tsName(home.ts) }) }))));
   };
+
+  /** Where the cells of a table show, from its rendered grid (rows can be taller than their share): column and
+   *  row edges in the element's own axes, the lines between cells included. null when not rendered. */
+  function tableGeo(el) {
+    const n = nodeOf(el.id);
+    const g = n && n.querySelector('.pz-tgrid');
+    if (!g) return null;
+    const bw = el.stroke ? el.sw || 0 : 0;
+    const cell = (r, c) => g.querySelector(`[data-cell="${r},${c}"]`);
+    const xs = [0], ys = [0];
+    el.cols.forEach((v, c) => { const x = cell(0, c); xs.push(x ? bw + x.offsetLeft + x.offsetWidth : 0); });
+    el.rows.forEach((v, r) => { const y = cell(r, 0); ys.push(y ? bw + y.offsetTop + y.offsetHeight : 0); });
+    return { xs, ys, bw };
+  }
+  S.tableGeo = tableGeo;
+
+  /** In the frame of a selected table: the cell picked (click, or the one being typed in) and, when it can be changed,
+   *  a handle on each line between columns and between rows to drag it. */
+  function tableOverlay(el, f, lines) {
+    const g = tableGeo(el);
+    if (!g) return;
+    const px = (v) => v * k + 'px';
+    const tc = E.tcell && E.tcell.id === el.id ? E.tcell : null;
+    if (tc && g.xs[tc.c + 1] != null && g.ys[tc.r + 1] != null) {
+      f.appendChild(h('div', { class: 'ed-tcell', style: { left: px(g.xs[tc.c]), top: px(g.ys[tc.r]), width: px(g.xs[tc.c + 1] - g.xs[tc.c]), height: px(g.ys[tc.r + 1] - g.ys[tc.r]) } }));
+    }
+    if (!lines) return;
+    for (let c = 1; c < el.cols.length; c++) {
+      f.appendChild(h('div', { class: 'ed-tline ed-tline-col', dataset: { handle: 'tcol-' + (c - 1) }, title: t('Drag to change the column widths (double-click: same width for all)'), style: { left: px(g.xs[c] - g.bw / 2) } }));
+    }
+    for (let r = 1; r < el.rows.length; r++) {
+      f.appendChild(h('div', { class: 'ed-tline ed-tline-row', dataset: { handle: 'trow-' + (r - 1) }, title: t('Drag to change the row heights (double-click: same height for all)'), style: { top: px(g.ys[r] - g.bw / 2) } }));
+    }
+  }
+
+  /** The cell [row, col] of a table under a pointer target, or null. */
+  function cellAt(target, el) {
+    const c = target && target.closest && target.closest('[data-cell]');
+    const n = c && c.closest('.pz-el');
+    if (!c || !n || n.dataset.id !== el.id) return null;
+    return c.dataset.cell.split(',').map(Number);
+  }
+  S.cellAt = cellAt;
+
+  /** Drag the line between columns (kind 'col') or rows ('row') i and i+1 of the selected table. Rows start from the
+   *  heights they show, so a row grown by its text moves from where it is. */
+  function startTableLine(e, kind, i) {
+    const el = E.one();
+    if (!el || el.type !== 'table') return;
+    const key = kind === 'col' ? 'cols' : 'rows';
+    const g = tableGeo(el);
+    const w0 = el[key].slice();
+    let start = w0;
+    if (kind === 'row' && g) { const tot = g.ys[g.ys.length - 1] || el.h; start = el.rows.map((v, r) => (g.ys[r + 1] - g.ys[r]) / tot); }
+    const size = kind === 'col' ? el.w : Math.max(el.h, g ? g.ys[g.ys.length - 1] : 0);
+    const th = (el.rot * Math.PI) / 180, cos = Math.cos(th), sin = Math.sin(th);
+    const p0 = toLogical(e);
+    let node = nodeOf(el.id), moved = false;
+    drag(e, (ev) => {
+      const p = toLogical(ev);
+      const ddx = p.x - p0.x, ddy = p.y - p0.y;
+      const l = kind === 'col' ? ddx * cos + ddy * sin : -ddx * sin + ddy * cos; // along the table's own axis
+      if (!moved && Math.abs(l) * k < 2) return;
+      moved = true;
+      el[key] = start.slice();
+      PZ.tableMoveLine(el, kind, i, l / size, 24 / size);
+      const fresh = PZ.renderElement(E.doc, el, 'edit');
+      node.replaceWith(fresh); node = fresh;
+      fitTable(el, node);
+      S.renderOverlay();
+    }, () => {
+      if (!moved) return;
+      const fin = el[key].map((v) => Math.round(v * 10000) / 10000), hh = el.h;
+      el[key] = w0;
+      E.commit(kind === 'col' ? 'Column width' : 'Row height', () => { el[key] = fin; el.h = hh; }, { refresh: 'stage thumb inspector' });
+    });
+  }
 
   /** The position of the style of the text being moved or resized alone, as a frame of that text's height (or null). */
   function homeOf(els) {
@@ -233,10 +321,24 @@
       S.endCrop();
     }
     const handle = e.target.closest('[data-handle]');
-    if (handle) { e.preventDefault(); e.stopPropagation(); if (handle.dataset.handle === 'rot') startRotate(e); else startResize(e, handle.dataset.handle); return; }
+    if (handle) {
+      e.preventDefault(); e.stopPropagation();
+      const hd = handle.dataset.handle, line = /^t(col|row)-(\d+)$/.exec(hd);
+      if (line) startTableLine(e, line[1], +line[2]);
+      else if (hd === 'rot') startRotate(e); else startResize(e, hd);
+      return;
+    }
     if (E.editing) {
       const n = e.target.closest('.pz-el');
-      if (n && n.dataset.id === E.editing.id) return; // caret placement inside the text being edited
+      if (n && n.dataset.id === E.editing.id) {
+        // caret placement inside the text being edited; another cell of the table being typed in: type there
+        const ed = E.editing, at = ed.cell && cellAt(e.target, { id: ed.id });
+        if (!at || at.join() === ed.cell.join()) return;
+        e.preventDefault();
+        S.endEdit(); S.render();
+        S.startEdit(ed.id, false, e, at);
+        return;
+      }
       S.endEdit();
     }
     const node = topNode(e.target);
@@ -248,6 +350,8 @@
         return;
       }
       if (!E.sel.includes(el.id) || E.inner) E.select([el.id]); // a click on a group leaves the element picked inside it
+      const at = el.type === 'table' && cellAt(e.target, el);
+      if (at) { E.tcell = { id: el.id, r: at[0], c: at[1] }; E.refresh('overlay inspector'); } // the cell the row / column commands act on
       if (!el.locked) startMove(e);
     } else {
       e.preventDefault();
@@ -415,6 +519,8 @@
 
   function onDbl(e) {
     if (e.target.closest('.ed-crop-bar')) return;
+    const line = e.target.closest('[data-handle^="tcol-"], [data-handle^="trow-"]');
+    if (line) { const kind = line.dataset.handle[1] === 'c' ? 'col' : 'row'; E.tableEven(kind); return; }
     if (e.target.closest('.ed-crop')) { S.endCrop(); return; }
     const node = topNode(e.target);
     const el = node && E.find(node.dataset.id);
@@ -428,11 +534,11 @@
     if (el.type === 'group') { // reach the element under the pointer: type in it, or show its own properties
       const leaf = E.findDeep(e.target.closest('.pz-el').dataset.id);
       if (!leaf || leaf === el) return;
-      if (leaf.type === 'text' || leaf.type === 'shape') S.startEdit(leaf.id, false, e);
+      if (leaf.type === 'text' || leaf.type === 'shape' || leaf.type === 'table') S.startEdit(leaf.id, false, e);
       else E.select([el.id], { inner: leaf.id });
       return;
     }
-    if (el.type === 'text' || el.type === 'shape') S.startEdit(el.id, false, e);
+    if (el.type === 'text' || el.type === 'shape' || el.type === 'table') S.startEdit(el.id, false, e);
     else if (el.type === 'image' && el.src) S.startCrop(el.id);
     else if (el.type === 'image') replaceImage(el);
     else if (el.type === 'icon') PZ.edDialogs.icons({ onPick: (svg, name) => E.update('Replace icon', () => { el.svg = svg; el.name = name; }) });
@@ -451,7 +557,10 @@
     const has = E.sel.length > 0;
     const one = E.one();
     const groups = E.selected().some((x) => x.type === 'group');
+    const cell = one && one.type === 'table' && !one.locked ? cellAt(e.target, one) : null;
+    if (cell) E.tcell = { id: one.id, r: cell[0], c: cell[1] };
     PZ.ui.menu(stage, [
+      ...(cell ? E.tableMenuItems().concat('-') : []),
       has ? { label: t('Cut'), icon: 'x', kbd: 'Ctrl+X', run: () => E.cutSel() } : null,
       has ? { label: t('Copy'), icon: 'copy', kbd: 'Ctrl+C', run: () => E.copySel() } : null,
       { label: t('Paste'), icon: 'file-text', kbd: 'Ctrl+V', run: () => E.paste() },
@@ -470,7 +579,7 @@
       has ? { label: t('Send to back'), icon: 'send-back', kbd: t('Ctrl+Shift+['), run: () => E.zorder('back') } : null,
       one ? '-' : null,
       one ? { label: one.locked ? t('Unlock') : t('Lock'), icon: one.locked ? 'unlock' : 'lock', run: () => E.commit(one.locked ? 'Unlock' : 'Lock', () => { one.locked = !one.locked; }) } : null,
-      one && (one.type === 'text' || one.type === 'shape') ? { label: t('Edit text'), icon: 'type', kbd: t('Enter'), run: () => S.startEdit(one.id, true) } : null,
+      one && (one.type === 'text' || one.type === 'shape' || one.type === 'table') ? { label: t('Edit text'), icon: 'type', kbd: t('Enter'), run: () => S.startEdit(one.id, true) } : null,
       one && one.type === 'image' && one.src && !one.locked ? { label: crop ? t('Done cropping') : t('Crop picture'), icon: 'crop', kbd: t('Enter'), run: () => (crop ? S.endCrop() : S.startCrop(one.id)) } : null,
       one && one.type === 'image' && !one.locked ? { label: t('Replace image…'), icon: 'image', run: () => replaceImage(one) } : null,
       has ? '-' : null,
@@ -651,20 +760,28 @@
   }
 
   // ---------------------------------------------------------------- text editing
-  S.startEdit = function (id, selectAll, ev) {
+  /** Type in a text, a shape or a cell of a table: the cell `at` ([row, col]), else the one under the pointer of ev,
+   *  else the cell picked last, else the first one. */
+  S.startEdit = function (id, selectAll, ev, at) {
     const el = E.findDeep(id);
-    if (!el || el.locked || (el.type !== 'text' && el.type !== 'shape')) return;
+    if (!el || el.locked || (el.type !== 'text' && el.type !== 'shape' && el.type !== 'table')) return;
     if (E.editing) S.endEdit();
     const top = PZ.elPath(E.slide().els, id)[0]; // a text inside a group: the group stays selected
     E.sel = [top.id];
     E.inner = top === el ? null : id;
     const wrap = nodeOf(id);
-    const node = wrap && wrap.querySelector('.pz-text');
+    let cell = null;
+    if (el.type === 'table') {
+      cell = at || (ev && cellAt(ev.target, el)) || (E.tcell && E.tcell.id === id ? [E.tcell.r, E.tcell.c] : [0, 0]);
+      cell = [PZ.clamp(cell[0], 0, el.rows.length - 1), PZ.clamp(cell[1], 0, el.cols.length - 1)];
+      E.tcell = { id, r: cell[0], c: cell[1] };
+    }
+    const node = wrap && wrap.querySelector(cell ? `[data-cell="${cell.join(',')}"] .pz-text` : '.pz-text');
     if (!node) return;
     node.contentEditable = 'true';
     node.classList.remove('pz-empty');
     wrap.classList.add('ed-editing-el');
-    E.editing = { id, node, wrap, range: null };
+    E.editing = { id, node, wrap, range: null, cell };
     node.focus();
     const sel = window.getSelection();
     let range = null;
@@ -683,7 +800,7 @@
     const ed = E.editing;
     if (!ed) return;
     const el = E.findDeep(ed.id);
-    if (el && fitText(el, ed.wrap)) {
+    if (el && (fitText(el, ed.wrap) || fitTable(el, ed.wrap))) {
       const s = E.slide();
       if (PZ.fitGroups(s)) s.els.forEach(placeDeep); // a text inside a group: the group grows with it
       S.renderOverlay();
@@ -691,7 +808,11 @@
   }
   function onEditKey(e) {
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); S.endEdit(); return; }
-    if (e.key === 'Tab' && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); e.stopPropagation(); S.indentText(e.shiftKey); return; }
+    if (e.key === 'Tab' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      e.preventDefault(); e.stopPropagation();
+      if (E.editing.cell) S.nextCell(e.shiftKey ? -1 : 1); else S.indentText(e.shiftKey);
+      return;
+    }
     if ((e.ctrlKey || e.metaKey) && !e.altKey && /^[zy]$/i.test(e.key) && undoMove(/y/i.test(e.key) || e.shiftKey)) { e.preventDefault(); e.stopPropagation(); return; }
     if (((e.ctrlKey || e.metaKey) && /^[sop]$/i.test(e.key)) || e.key === 'F5') return; // save / open / print / present still work
     e.stopPropagation(); // keep the other editor shortcuts out of the text
@@ -719,9 +840,36 @@
     const sel = window.getSelection();
     if (sel.rangeCount && ed.node.contains(sel.anchorNode)) sel.removeAllRanges();
     if (!el) { S.render(); return; }
+    if (ed.cell) {
+      const c = el.type === 'table' && el.cells[ed.cell[0]] && el.cells[ed.cell[0]][ed.cell[1]];
+      if (!c) { S.render(); return; }
+      if (html !== c.html || el.h !== Math.round(el.h)) E.commit('Edit table', () => { c.html = html; el.h = Math.round(el.h); }, { refresh: 'stage thumb inspector' });
+      else E.refresh('stage inspector');
+      return;
+    }
     if (el.type === 'text' && !html) { E.commit('Delete empty text', (d, s) => PZ.removeEls(s, new Set([el.id]))); E.sel = []; E.inner = null; return; }
     if (html !== el.html || el.h !== Math.round(el.h)) E.commit('Edit text', () => { el.html = html; }, { refresh: 'stage thumb inspector' });
     else E.refresh('stage inspector');
+  };
+
+  /** While typing in a table: go to the next cell (d = 1) or the previous one (-1), its text selected.
+   *  Tab in the last cell adds a row, as in word processors. */
+  S.nextCell = function (d) {
+    const ed = E.editing;
+    if (!ed || !ed.cell) return;
+    const id = ed.id;
+    S.endEdit();
+    const el = E.findDeep(id);
+    if (!el) return;
+    const nc = el.cols.length, nr = el.rows.length;
+    let i = ed.cell[0] * nc + ed.cell[1] + d;
+    if (i < 0) i = 0;
+    if (i >= nr * nc) {
+      if (nr >= PZ.TABLE_MAX.rows) i = nr * nc - 1;
+      else E.commit('Add row', () => PZ.tableInsert(el, 'row', nr), { refresh: 'stage thumb inspector' });
+    }
+    S.render();
+    S.startEdit(id, true, null, [Math.floor(i / nc), i % nc]);
   };
 
   /** Rich-text command on the text being edited (bold, colour of the selection…). Returns false when not editing. */
