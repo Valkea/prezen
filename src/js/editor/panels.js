@@ -583,17 +583,17 @@
     const cell = tc && el.cells[tc.r] && el.cells[tc.r][tc.c];
     const op = (icon, title, o) => ui.iconBtn(icon, t(title), () => E.tableOp(o));
     const box = h('div', null,
-      h('p', { class: 'ed-hint', text: tc ? t('Cell: row {r}, column {c}. Row and column buttons act here.', { r: tc.r + 1, c: tc.c + 1 })
+      h('p', { class: 'ed-hint', text: tc ? t('Cell: row {r}, column {c}. Row and column buttons act here. Arrows pick another cell, Esc lets them move the table.', { r: tc.r + 1, c: tc.c + 1 })
         : t('{rows} rows × {cols} columns. Click a cell to pick where rows and columns go (else at the end).', { rows: el.rows.length, cols: el.cols.length }) }),
       ui.row(t('Rows'), h('div', { class: 'ui-btn-group' }, op('row-above', 'Insert row above', 'row-above'), op('row-below', 'Insert row below', 'row-below'), op('row-del', 'Delete row', 'del-row')),
         h('span', { class: 'ed-mini-label', text: String(el.rows.length) })),
       ui.row(t('Columns'), h('div', { class: 'ui-btn-group' }, op('col-left', 'Insert column left', 'col-left'), op('col-right', 'Insert column right', 'col-right'), op('col-del', 'Delete column', 'del-col')),
         h('span', { class: 'ed-mini-label', text: String(el.cols.length) })),
-      ui.row(t('Row heights'), ui.toggle(el.evenRows, set('Row heights', (v) => { el.evenRows = v; if (v) PZ.tableEven(el, 'row'); }, true), t('All the same'))),
+      ui.row(t('Row heights'), ui.toggle(el.evenRows, set('Row heights', (v) => { el.evenRows = v; PZ.tableFixRows(el); }, true), t('All the same'))),
       ui.row(t('Sizes'), h('div', { class: 'ui-btn-row' },
         h('button', { class: 'ui-btn ui-small', text: t('Even columns'), title: t('Same width for every column'), onClick: () => E.tableEven('col') }),
         el.evenRows ? null : h('button', { class: 'ui-btn ui-small', text: t('Even rows'), title: t('Same height for every row'), onClick: () => E.tableEven('row') }))),
-      ui.row(t('Header row'), ui.toggle(el.header, set('Header row', (v) => { el.header = v; }, true), t('First row stands out'))),
+      ui.row(t('Header row'), ui.toggle(el.header, set('Header row', (v) => { el.header = v; PZ.tableFixRows(el); }, true), t('First row stands out'))),
       el.header ? ui.row(t('Header'), ui.color(el.hfill, set('Header colour', (v) => { el.hfill = v; }), { allowNone: true, palette: [E.doc.theme.accent, E.doc.theme.accent2, E.doc.theme.color], title: t('Header fill') }),
         ui.color(el.hcolor, set('Header text colour', (v) => { el.hcolor = v || '#ffffff'; }), { palette: ['#ffffff', E.doc.theme.color], title: t('Header text colour') })) : null,
       ui.row(t('Cells'), ui.color(el.fill, set('Cell colour', (v) => { el.fill = v; }), { allowNone: true, palette: ['#ffffff', E.doc.theme.bg], title: t('Cell fill') }),
@@ -603,7 +603,8 @@
     if (cell) {
       box.appendChild(ui.row(t('This cell'), ui.color(cell.fill || '', set('Cell colour', (v) => { if (v) cell.fill = v; else delete cell.fill; }, true), { allowNone: true, palette: [E.doc.theme.accent, E.doc.theme.accent2, '#f1f3f8'], title: t('Fill of the picked cell only (none: the table colours)') })));
     }
-    box.appendChild(h('p', { class: 'ed-hint', text: el.evenRows ? t('Drag the lines between cells to resize columns, or all rows at once (turn off “All the same” to size rows one by one).')
+    box.appendChild(h('p', { class: 'ed-hint', text: el.evenRows ? el.header ? t('Drag the lines between cells to resize columns, the header row, or all the other rows at once (turn off “All the same” to size rows one by one).')
+      : t('Drag the lines between cells to resize columns, or all rows at once (turn off “All the same” to size rows one by one).')
       : t('Drag the lines between cells to resize columns and rows.') }));
     return box;
   }

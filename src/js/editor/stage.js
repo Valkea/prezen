@@ -257,7 +257,8 @@
     }
     for (let r = 1; r < el.rows.length; r++) {
       f.appendChild(h('div', { class: 'ed-tline ed-tline-row', dataset: { handle: 'trow-' + (r - 1) },
-        title: el.evenRows ? t('Drag to change the height of all rows') : t('Drag to change the row heights (double-click: same height for all)'), style: { top: px(g.ys[r] - g.bw / 2) } }));
+        title: !el.evenRows ? t('Drag to change the height of this row (double-click: same height for all)')
+          : el.header && r === 1 ? t('Drag to change the height of the header row') : t('Drag to change the height of all rows'), style: { top: px(g.ys[r] - g.bw / 2) } }));
     }
     // add a column after the last one, a row under the last one
     const add = (kind, title) => h('button', { class: 'ed-tadd ed-tadd-' + kind, dataset: { tadd: kind }, title, 'aria-label': title }, PZ.icon('plus'));
@@ -274,17 +275,17 @@
   }
   S.cellAt = cellAt;
 
-  /** Drag the line between columns (kind 'col') or rows ('row') i and i+1 of the selected table. With evenRows, a row
-   *  line resizes every row (the table's height follows); otherwise the two neighbours share the move. */
+  /** Drag the line between columns (kind 'col') or rows ('row') i and i+1 of the selected table. Columns share the move
+   *  with their neighbour; a row line resizes the row above it (with evenRows: the header alone, or all the other rows),
+   *  the rows below keep their height and the table's height follows. */
   function startTableLine(e, kind, i) {
     const el = E.one();
     if (!el || el.type !== 'table') return;
     const key = kind === 'col' ? 'cols' : 'rows';
     const bw = el.stroke ? el.sw || 0 : 0;
     const w0 = el[key].slice(), h0 = el.h;
-    const even = kind === 'row' && el.evenRows;
-    const row0 = (h0 - bw) / el.rows.length; // height of each row, when even
-    const size = (kind === 'col' ? el.w : el.h) - bw;
+    const row0 = kind === 'row' ? PZ.tableTracks(el)[i] : 0;
+    const size = el.w - bw;
     const MIN = 8;
     const th = (el.rot * Math.PI) / 180, cos = Math.cos(th), sin = Math.sin(th);
     const p0 = toLogical(e);
@@ -295,8 +296,9 @@
       const l = kind === 'col' ? ddx * cos + ddy * sin : -ddx * sin + ddy * cos; // along the table's own axis
       if (!moved && Math.abs(l) * k < 2) return;
       moved = true;
-      if (even) el.h = Math.round(bw + el.rows.length * Math.max(MIN, row0 + l / (i + 1)));
-      else { el[key] = w0.slice(); PZ.tableMoveLine(el, kind, i, l / size, MIN / size); }
+      el[key] = w0.slice(); el.h = h0;
+      if (kind === 'row') PZ.tableRowHeight(el, i, Math.max(MIN, row0 + l));
+      else PZ.tableMoveLine(el, kind, i, l / size, MIN / size);
       const fresh = PZ.renderElement(E.doc, el, 'edit');
       node.replaceWith(fresh); node = fresh;
       S.renderOverlay();

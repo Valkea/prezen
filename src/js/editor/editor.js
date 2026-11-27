@@ -740,7 +740,20 @@
       return;
     }
     if (PZ.edStage.cropping() && (k === 'Escape' || k === 'Enter')) { e.preventDefault(); PZ.edStage.endCrop(); return; }
+    // a table with a picked cell: Esc forgets the cell (arrows then nudge the table), arrows pick the next cell
+    if (k === 'Escape' && E.tcell) { E.tcell = null; E.refresh('overlay inspector'); return; }
     if (k === 'Escape') { E.select(E.inner ? E.sel : []); return; } // inside a group: back to the whole group
+    const tbl = E.table();
+    if (k.startsWith('Arrow') && tbl && E.tcell && E.tcell.id === tbl.id && !e.shiftKey) {
+      e.preventDefault();
+      const c = E.tcell;
+      if (k === 'ArrowLeft') c.c = Math.max(0, c.c - 1);
+      if (k === 'ArrowRight') c.c = Math.min(tbl.cols.length - 1, c.c + 1);
+      if (k === 'ArrowUp') c.r = Math.max(0, c.r - 1);
+      if (k === 'ArrowDown') c.r = Math.min(tbl.rows.length - 1, c.r + 1);
+      E.refresh('overlay inspector');
+      return;
+    }
     if (k.startsWith('Arrow') && E.sel.length) {
       e.preventDefault();
       const d = e.shiftKey ? 10 : 1;

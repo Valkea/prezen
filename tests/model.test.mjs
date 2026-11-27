@@ -556,7 +556,7 @@ test('tables: rows and columns are added and removed where asked', () => {
   const el = PZ.make.table(d, { rows: 2, cols: 2, h: 200, w: 400 });
   el.cells[0][0].html = 'A'; el.cells[0][1].html = 'B'; el.cells[1][0].html = 'C'; el.cells[1][1].html = 'D';
   assert.ok(PZ.tableInsert(el, 'row', 1));
-  assert.equal(el.h, 300, 'a new row adds its height');
+  assert.equal(el.h, 299, 'a new row adds its height (99 px: the top line is no row)');
   assert.deepEqual(plain(el.cells.map((r) => r.map((c) => c.html))), [['A', 'B'], ['', ''], ['C', 'D']]);
   assert.ok(PZ.tableInsert(el, 'col', 0));
   assert.equal(el.w, 400, 'a new column shares the width');
@@ -607,9 +607,16 @@ test('tables: even rows by default; a growing row grows them all, or alone when 
   const d = PZ.newDoc();
   const el = PZ.make.table(d, { rows: 3, cols: 2, h: 302, sw: 2 });
   assert.equal(el.evenRows, true);
-  assert.deepEqual(plain(PZ.normalizeEl(Object.assign(plain(el), { rows: [0.5, 0.25, 0.25] }), d.theme).rows), [0.3333, 0.3333, 0.3333]);
+  assert.deepEqual(plain(PZ.normalizeEl(Object.assign(plain(el), { rows: [0.2, 0.5, 0.3] }), d.theme).rows), [0.2, 0.4, 0.4], 'header kept, the others even');
   PZ.tableGrowRow(el, 1, 10);
-  assert.equal(el.h, 332, 'every row 10 px taller');
+  assert.equal(el.h, 322, 'every row but the header 10 px taller');
+  PZ.tableGrowRow(el, 0, 30);
+  assert.equal(el.h, 352, 'the header alone');
+  assert.deepEqual(plain(PZ.tableTracks(el).map(Math.round)), [130, 110, 110]);
+  assert.deepEqual(plain(PZ.normalizeEl(plain(el), d.theme).rows), plain(el.rows), 'a header of its own survives normalisation');
+  el.header = false; PZ.tableFixRows(el);
+  assert.ok(Math.abs(el.rows[0] - el.rows[1]) < 1e-3, 'without a header all rows are even');
+  el.header = true;
   el.evenRows = false; el.h = 302; el.rows = [0.3333, 0.3333, 0.3333];
   PZ.tableGrowRow(el, 1, 100);
   assert.equal(el.h, 402);
@@ -617,4 +624,15 @@ test('tables: even rows by default; a growing row grows them all, or alone when 
   assert.deepEqual(plain(tracks), [100, 200, 100], 'only that row grows');
   const free = PZ.normalizeEl(Object.assign(plain(el), { rows: [0.5, 0.25, 0.25] }), d.theme);
   assert.deepEqual(plain(free.rows), [0.5, 0.25, 0.25]);
+});
+
+test('tables: resizing a row keeps the rows below, the table height follows', () => {
+  const el = PZ.make.table(PZ.newDoc(), { rows: 3, cols: 1, h: 302, sw: 2, evenRows: false });
+  PZ.tableRowHeight(el, 0, 150);
+  assert.equal(el.h, 352);
+  assert.deepEqual(plain(PZ.tableTracks(el).map(Math.round)), [150, 100, 100]);
+  PZ.tableInsert(el, 'row', 3);
+  assert.equal(el.h, 469, 'a new row as tall as the average');
+  PZ.tableRemove(el, 'row', 0);
+  assert.deepEqual(plain(PZ.tableTracks(el).map(Math.round)), [100, 100, 117]);
 });

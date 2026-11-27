@@ -907,7 +907,7 @@
     'Column width': 'Largeur de colonne',
     'Row height': 'Hauteur de ligne',
     'Cell padding': 'Marge des cellules',
-    'Cell: row {r}, column {c}. Row and column buttons act here.': 'Cellule : ligne {r}, colonne {c}. Les boutons de lignes et colonnes agissent ici.',
+    'Cell: row {r}, column {c}. Row and column buttons act here. Arrows pick another cell, Esc lets them move the table.': 'Cellule : ligne {r}, colonne {c}. Les boutons de lignes et colonnes agissent ici. Les flèches choisissent une autre cellule, Échap leur rend le déplacement du tableau.',
     '{rows} rows × {cols} columns. Click a cell to pick where rows and columns go (else at the end).': '{rows} lignes × {cols} colonnes. Cliquez sur une cellule pour choisir où vont les lignes et colonnes (sinon à la fin).',
     'Rows': 'Lignes',
     'Columns': 'Colonnes',
@@ -935,6 +935,9 @@
     'Drag the lines between cells to resize columns and rows.': 'Faites glisser les traits entre les cellules pour redimensionner colonnes et lignes.',
     'Text in table': 'Texte du tableau',
     'Add column': 'Ajouter une colonne',
+    'Drag to change the height of this row (double-click: same height for all)': 'Faites glisser pour changer la hauteur de cette ligne (double-clic : même hauteur pour toutes)',
+    'Drag to change the height of the header row': 'Faites glisser pour changer la hauteur de la ligne d’en-tête',
+    'Drag the lines between cells to resize columns, the header row, or all the other rows at once (turn off “All the same” to size rows one by one).': 'Faites glisser les traits entre les cellules pour redimensionner les colonnes, la ligne d’en-tête, ou toutes les autres lignes à la fois (désactivez « Toutes identiques » pour régler chaque ligne).',
     'Add a column at the end': 'Ajouter une colonne à la fin',
     'Add a row at the end': 'Ajouter une ligne à la fin',
     'Row heights': 'Hauteur des lignes',
@@ -945,6 +948,5 @@
     'Enter / ↑ ↓': 'Entrée / ↑ ↓',
     'Cell below / above (typing in a table; Shift Enter: new line)': 'Cellule du dessous / du dessus (en écrivant dans un tableau ; Maj Entrée : nouvelle ligne)',
     'Drag to change the column widths (double-click: same width for all)': 'Faites glisser pour changer la largeur des colonnes (double-clic : même largeur pour toutes)',
-    'Drag to change the row heights (double-click: same height for all)': 'Faites glisser pour changer la hauteur des lignes (double-clic : même hauteur pour toutes)',
   });
 })(window.PZ = window.PZ || {});

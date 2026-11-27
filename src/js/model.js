@@ -385,7 +385,8 @@
    * shares of its box (cols / rows: weights summing to 1). One text format (style) for all cells; the first row can
    * be a header (its fill and text colour), the other rows can alternate with a band colour. Cells can be smaller
    * than their text (it is clipped); while typing, the editor grows the row of the cell so the text shows.
-   * evenRows (the default): every row has the same height, so resizing one resizes them all. */
+   * evenRows (the default): every row has the same height, so resizing one resizes them all; a header row keeps a
+   * height of its own. Resizing a row never takes room from the others: the table's height follows. */
   PZ.TABLE_MAX = { rows: 50, cols: 20 };
   const norm1 = (ws) => { const s = ws.reduce((a, v) => a + v, 0) || 1; return ws.map((v) => Math.round((v / s) * 10000) / 10000); };
 
@@ -396,11 +397,13 @@
     if (kind === 'row') {
       if (el.rows.length >= PZ.TABLE_MAX.rows) return false;
       i = PZ.clamp(i, 0, el.rows.length);
-      const share = 1 / el.rows.length, hh = el.h;
-      el.rows.splice(i, 0, share);
-      el.rows = norm1(el.rows);
-      el.h = Math.round(hh * (1 + share));
+      const tr = PZ.tableTracks(el);
+      const body = PZ.tableRowGroup(el, el.rows.length - 1); // even rows: the new one is as tall as the others
+      const add = el.evenRows ? tr[body[0]] : tr.reduce((a, v) => a + v, 0) / tr.length;
+      tr.splice(i, 0, add);
       el.cells.splice(i, 0, el.cols.map(() => ({ html: '' })));
+      el.rows.splice(i, 0, 0); // keeps the count right for setTracks
+      PZ.tableSetTracks(el, tr);
     } else {
       if (el.cols.length >= PZ.TABLE_MAX.cols) return false;
       i = PZ.clamp(i, 0, el.cols.length);
@@ -417,14 +420,17 @@
     const list = kind === 'row' ? el.rows : el.cols;
     if (list.length < 2 || i < 0 || i >= list.length) return false;
     if (kind === 'row') {
-      el.h = Math.max(8, Math.round(el.h * (1 - el.rows[i])));
+      const tr = PZ.tableTracks(el);
+      tr.splice(i, 1);
       el.rows.splice(i, 1);
       el.cells.splice(i, 1);
+      PZ.tableSetTracks(el, tr);
+      PZ.tableFixRows(el);
     } else {
       el.cols.splice(i, 1);
       el.cells.forEach((row) => row.splice(i, 1));
+      el.cols = norm1(el.cols);
     }
-    if (kind === 'row') el.rows = norm1(el.rows); else el.cols = norm1(el.cols);
     return true;
   };
 
@@ -439,15 +445,41 @@
     ws[i + 1] = Math.round((pair - a) * 10000) / 10000;
   };
 
-  /** Make row r of a table d pixels taller (the table grows by as much); with evenRows every row grows. */
+  const lineW = (el) => (el.stroke ? el.sw || 0 : 0); // the top line of a table belongs to no row
+  /** Row heights of a table, in pixels. */
+  PZ.tableTracks = (el) => { const inner = el.h - lineW(el); return el.rows.map((w) => w * inner); };
+  /** Set the row heights (pixels): the table's height follows. */
+  PZ.tableSetTracks = function (el, tracks) {
+    const sum = tracks.reduce((a, v) => a + v, 0);
+    el.h = Math.max(1, Math.round(lineW(el) + sum));
+    el.rows = norm1(tracks);
+  };
+  /** The rows that change height with row r: with evenRows the header alone, or all the other rows; else r alone. */
+  PZ.tableRowGroup = function (el, r) {
+    const n = el.rows.length;
+    if (!el.evenRows) return [r];
+    const head = el.header && n > 1;
+    if (head && r === 0) return [0];
+    return Array.from({ length: n - (head ? 1 : 0) }, (_, i) => i + (head ? 1 : 0));
+  };
+  /** Give row r (and the rows that go with it) a height of hh pixels; the table grows or shrinks, the rest stays. */
+  PZ.tableRowHeight = function (el, r, hh) {
+    if (r < 0 || r >= el.rows.length) return;
+    const tr = PZ.tableTracks(el);
+    PZ.tableRowGroup(el, r).forEach((i) => { tr[i] = Math.max(1, hh); });
+    PZ.tableSetTracks(el, tr);
+  };
+  /** Make row r of a table d pixels taller (the rows that go with it too); the table grows by as much. */
   PZ.tableGrowRow = function (el, r, d) {
     if (!(d > 0) || r < 0 || r >= el.rows.length) return;
-    if (el.evenRows) { el.h = Math.ceil(el.h + d * el.rows.length); return; }
-    const inner = el.h - (el.stroke ? el.sw || 0 : 0); // the top line belongs to no row
-    const tracks = el.rows.map((w) => w * inner);
-    tracks[r] += d;
-    el.h = Math.ceil(el.h + d);
-    el.rows = norm1(tracks);
+    PZ.tableRowHeight(el, r, PZ.tableTracks(el)[r] + d);
+    el.h = Math.ceil(el.h);
+  };
+  /** With evenRows: the rows other than the header share one height (their total stays). */
+  PZ.tableFixRows = function (el) {
+    if (!el.evenRows || el.rows.length < 2) return;
+    const s = el.header ? 1 : 0, body = el.rows.slice(s), each = body.reduce((a, v) => a + v, 0) / body.length;
+    el.rows = norm1(el.rows.map((v, i) => (i < s ? v : each)));
   };
 
   /** Give every column (or row) the same share. */
@@ -754,7 +786,7 @@
       return cell;
     }));
     el.header = e.header !== false; el.evenRows = e.evenRows !== false;
-    if (el.evenRows) el.rows = norm1(Array(nr).fill(1));
+    PZ.tableFixRows(el);
     el.hfill = C(e.hfill, ''); el.hcolor = C(e.hcolor, '#ffffff');
     el.fill = C(e.fill, ''); el.band = C(e.band, ''); el.stroke = C(e.stroke, ''); el.sw = PZ.clamp(N(e.sw, 0), 0, 40);
     el.style = normStyle(e.style, theme, { size: 32, pad: 14, valign: 'middle' });
