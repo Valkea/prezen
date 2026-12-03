@@ -70,8 +70,14 @@
         this.wasFull = !!document.fullscreenElement;
         this.layout();
       };
+      // a click in a YouTube player gives it the keyboard: take it back so the keys keep driving the slideshow
+      this._blur = () => setTimeout(() => {
+        const a = document.activeElement;
+        if (a && a.tagName === 'IFRAME' && this.root.contains(a)) this.root.focus();
+      }, 0);
       window.addEventListener('keydown', this._key);
       window.addEventListener('resize', this._resize);
+      window.addEventListener('blur', this._blur);
       document.addEventListener('fullscreenchange', this._fs);
       this.root.addEventListener('click', (e) => this.onClick(e));
       this.root.addEventListener('contextmenu', (e) => { e.preventDefault(); this.prev(); });
@@ -134,6 +140,27 @@
       return { pos, slide, layer, el, steps: PZ.buildSteps(this.doc, slide), step: 0 };
     }
 
+    /** Videos of slide layer c: a hidden one (step not reached, or gone) stops; a shown autoplay one starts.
+     *  The others wait for a click (playVideo). */
+    syncVideos(c) {
+      if (!c) return;
+      PZ.$$('.pz-el.pz-video', c.el).forEach((node) => {
+        const el = findEl(c.slide.els, node.dataset.id);
+        if (!el || !el.vid) return;
+        if (node.closest('.pz-hide')) stopVideo(node);
+        else if (el.autoplay && PZ.canEmbedVideo() && !node.dataset.played) { node.dataset.played = '1'; startVideo(node, el); }
+      });
+    }
+
+    /** A click on a video that is not playing: play it here, or in a new tab (yout-ube.com) when this page cannot (opened from a file). */
+    playVideo(node) {
+      const el = this.cur && findEl(this.cur.slide.els, node.dataset.id);
+      if (!el || !el.vid) return false;
+      if (!PZ.canEmbedVideo()) window.open(PZ.videoOutside(el), '_blank', 'noopener');
+      else startVideo(node, el);
+      return true;
+    }
+
     finishRunning() {
       if (this.trans) { this.trans.finish(); }
       this.running.forEach((a) => { try { a.finish(); } catch (e) { /* done */ } });
@@ -149,8 +176,10 @@
       PZ.applySteps(next.el, next.steps, next.step);
       this.scaler.appendChild(next.layer);
       const prev = this.cur;
+      if (prev) PZ.$$('.pz-el.pz-video', prev.el).forEach(stopVideo); // silent during the transition
       this.cur = next;
       this.pos = pos;
+      this.syncVideos(next);
       this.updateUi();
       const first = next.step === 0 && next.steps[0] && next.steps[0].auto;
       const early = first && next.steps[0].withSlide && prev && !o.instant;
@@ -178,11 +207,12 @@
       if (!step) return;
       c.step++;
       let pending = step.items.length;
-      const done = () => { if (--pending <= 0 && this.cur === c) { this.running = []; this.scheduleAuto(); } };
+      const done = () => { if (this.cur === c) this.syncVideos(c); if (--pending <= 0 && this.cur === c) { this.running = []; this.scheduleAuto(); } };
       for (const it of step.items) {
         const node = c.el.querySelector(`.pz-el[data-id="${it.id}"]`);
         if (!node) { done(); continue; }
         node.classList.remove('pz-hide');
+        if (it.kind === 'in') this.syncVideos(c); // an autoplay video starts as it comes in
         const a = PZ.animateElement(node, it.anim, this.doc, { delay: it.start });
         if (!a) { if (it.kind === 'out') node.classList.add('pz-hide'); done(); continue; }
         this.running.push(a);
@@ -214,7 +244,7 @@
     prev() {
       if (this.trans || this.running.length) { this.finishRunning(); return; }
       const c = this.cur;
-      if (c.step > 0) { c.step--; PZ.applySteps(c.el, c.steps, c.step); this.updateUi(); }
+      if (c.step > 0) { c.step--; PZ.applySteps(c.el, c.steps, c.step); this.syncVideos(c); this.updateUi(); }
       else if (this.pos > 0) this.go(this.pos - 1, { reverse: true, atEnd: true });
     }
 
@@ -231,6 +261,8 @@
         return;
       }
       if (e.target.closest('a[href]')) return;
+      const video = e.target.closest('.pz-el.pz-video');
+      if (video && !video.querySelector('iframe') && this.playVideo(video)) return;
       this.next();
     }
 
@@ -321,6 +353,7 @@
       clearTimeout(this.autoTimer); clearTimeout(this.uiTimer);
       window.removeEventListener('keydown', this._key);
       window.removeEventListener('resize', this._resize);
+      window.removeEventListener('blur', this._blur);
       document.removeEventListener('fullscreenchange', this._fs);
       if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
       if (this.presenter && !this.presenter.win.closed) this.presenter.win.close();
@@ -328,6 +361,29 @@
     }
   }
   PZ.Player = Player;
+
+  /** Element id in els or in their groups. */
+  function findEl(els, id) {
+    for (const e of els) {
+      if (e.id === id) return e;
+      const inner = e.type === 'group' && findEl(e.els, id);
+      if (inner) return inner;
+    }
+    return null;
+  }
+  /** The YouTube player over a video's picture, playing. */
+  function startVideo(node, el) {
+    const box = node.querySelector('.pz-video-box');
+    if (!box || box.querySelector('iframe')) return;
+    box.appendChild(h('iframe', {
+      class: 'pz-video-frame', src: PZ.videoSrc(el, true), title: t('Video'),
+      allow: 'autoplay; encrypted-media; picture-in-picture; fullscreen', referrerpolicy: 'strict-origin-when-cross-origin',
+    }));
+  }
+  function stopVideo(node) {
+    PZ.$$('iframe', node).forEach((f) => f.remove());
+    delete node.dataset.played;
+  }
 
   /** Presenter window: current & next slide, notes, timer. Same-origin popup driven from here. */
   PZ.openPresenter = function (player) {

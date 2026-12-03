@@ -233,6 +233,22 @@
     insert(PZ.make.image(d, Object.assign(box, { src: ref })), 'Add image');
   };
 
+  /** New video (v: {vid, start, end}, as PZ.parseYouTube gives), 16:9, centred or around point at. */
+  E.insertVideo = function (v, at) {
+    const d = E.doc;
+    let w = d.w * 0.6, hh = (w * 9) / 16;
+    if (hh > d.h * 0.7) { hh = d.h * 0.7; w = (hh * 16) / 9; }
+    const box = center(w, hh);
+    if (at) { box.x = Math.round(at.x - w / 2); box.y = Math.round(at.y - hh / 2); }
+    return insert(PZ.make.video(d, Object.assign(box, { vid: v.vid, start: v.start || 0, end: v.end || 0 })), 'Add video');
+  };
+  /** Pick another video (or its start / end) for a video element. */
+  E.changeVideo = function (el) {
+    PZ.edDialogs.video({ initial: el, onPick: (v) => E.update('Replace video', () => { el.vid = v.vid; el.start = v.start; el.end = v.end; }, { refresh: 'stage thumb inspector' }) });
+  };
+  /** A YouTube link alone (pasted or dropped): {vid, start, end}, or null. */
+  E.videoLink = (s) => (typeof s === 'string' && /youtu\.?be/i.test(s) && !/\s/.test(s.trim()) ? PZ.parseYouTube(s) : null);
+
   /** New table of rows × cols cells, centred, with a header row. */
   E.insertTable = function (rows, cols) {
     const d = E.doc;
@@ -719,6 +735,7 @@
         tb('type', t('Text'), () => E.insertText(), { title: t('Add text (T)') }),
         tb('chevron-down', '', (a) => textMenu(a), { cls: 'ed-tb-more', title: t('Add a title, a heading… (text styles)') }),
         tb('image', t('Image'), () => PZ.edDialogs.image({ onPick: (ref) => E.insertImage(ref) }), { title: t('Add image (I)') }),
+        tb('video', t('Video'), () => PZ.edDialogs.video({ onPick: (v) => E.insertVideo(v) }), { title: t('Add a YouTube video') }),
         tb('shapes', t('Shapes'), (a) => shapesMenu(a)),
         tb('table', t('Table'), (a) => tableMenu(a), { title: t('Add table') }),
         tb('chart-col', t('Chart'), (a) => chartMenu(a), { title: t('Add chart') }),
@@ -805,6 +822,7 @@
       const el = E.one();
       if (el.type === 'text' || el.type === 'shape' || el.type === 'table') { e.preventDefault(); PZ.edStage.startEdit(el.id); } else if (el.type === 'image' && el.src) { e.preventDefault(); PZ.edStage.startCrop(el.id); }
       else if (el.type === 'chart') { e.preventDefault(); PZ.edDialogs.chartData(el); }
+      else if (el.type === 'video') { e.preventDefault(); E.changeVideo(el); }
       return;
     }
     if (mod || e.altKey) return;
@@ -831,7 +849,9 @@
     if (!text) { if (E.paste()) e.preventDefault(); return; }
     e.preventDefault();
     const txt = text.trim();
-    if (/^(https?:\/\/\S+\.(png|jpe?g|gif|webp|svg|avif)(\?\S*)?|https?:\/\/drive\.google\.com\/\S+|s3:\/\/\S+)$/i.test(txt)) E.insertImage(txt);
+    const video = E.videoLink(txt);
+    if (video) E.insertVideo(video);
+    else if (/^(https?:\/\/\S+\.(png|jpe?g|gif|webp|svg|avif)(\?\S*)?|https?:\/\/drive\.google\.com\/\S+|s3:\/\/\S+)$/i.test(txt)) E.insertImage(txt);
     else E.insertText({ html: PZ.escapeHtml(txt).replace(/\n/g, '<br>') });
   }
 

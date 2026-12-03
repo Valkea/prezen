@@ -66,6 +66,54 @@
     m = ui.modal({ title: o.title || t('Add an image'), content: tabs.el, wide: true });
   };
 
+  // ---------------------------------------------------------------- YouTube video picker
+  /** A YouTube link and the part to play. o.initial: the video element to change; o.onPick({vid, start, end}). */
+  D.video = function (o) {
+    o = o || {};
+    const cur = o.initial && o.initial.vid ? o.initial : null;
+    const input = h('input', { class: 'ui-input ui-mono', placeholder: 'https://www.youtube.com/watch?v=…', value: cur ? PZ.videoPage(cur) : '', autofocus: true, spellcheck: 'false' });
+    const time = (v, ph) => h('input', { class: 'ui-input dlg-time', value: v ? PZ.fmtTime(v) : '', placeholder: ph, spellcheck: 'false' });
+    const startIn = time(cur && cur.start, '0:00'), endIn = time(cur && cur.end, t('end'));
+    const prev = h('div', { class: 'dlg-preview' });
+    const status = h('small', { class: 'dlg-status' });
+    let shown = '';
+    const check = () => {
+      const v = PZ.parseYouTube(input.value);
+      status.textContent = input.value.trim() && !v ? t('Not a YouTube link: copy it from the video page, or from Share → Copy on YouTube.') : '';
+      if ((v ? v.vid : '') === shown) return;
+      shown = v ? v.vid : '';
+      prev.textContent = '';
+      if (!v) return;
+      if (v.start) startIn.value = PZ.fmtTime(v.start); // a link "at the current time" (t=…) sets the start
+      if (v.end) endIn.value = PZ.fmtTime(v.end);
+      const img = h('img', { alt: '', referrerpolicy: 'no-referrer' });
+      img.addEventListener('error', () => { img.remove(); status.textContent = t('No picture for this video: offline, or the video does not exist.'); });
+      img.src = PZ.videoPoster(v);
+      prev.appendChild(img);
+    };
+    let m;
+    const ok = () => {
+      const v = PZ.parseYouTube(input.value);
+      if (!v) { status.textContent = input.value.trim() ? t('Not a YouTube link: copy it from the video page, or from Share → Copy on YouTube.') : t('Paste the link of a YouTube video.'); input.focus(); return; }
+      const read = (inp) => (inp.value.trim() ? PZ.parseTime(inp.value) : 0);
+      const start = read(startIn), end = read(endIn);
+      if (start == null || end == null) { status.textContent = t('Times look like 1:30, 1:02:03 or 90 (seconds).'); return; }
+      if (end && end <= start) { status.textContent = t('The video must stop after it starts.'); return; }
+      m.close();
+      o.onPick({ vid: v.vid, start, end });
+    };
+    input.addEventListener('input', check);
+    [input, startIn, endIn].forEach((x) => x.addEventListener('keydown', (e) => { if (e.key === 'Enter') ok(); }));
+    m = ui.modal({ title: cur ? t('Change video') : t('Add a YouTube video'), content: [
+      h('p', { class: 'ed-hint', text: t('Paste the link of a YouTube video (from its page, or Share → Copy). It plays in the slideshow when the viewer is online.') }),
+      input,
+      ui.row(t('Start at'), startIn, h('span', { class: 'ed-mini-label', text: t('stop at') }), endIn),
+      status, prev,
+      PZ.canEmbedVideo() ? null : h('p', { class: 'ed-hint ed-warn', text: t('This page is opened from a file: YouTube does not play videos inside it. In the slideshow, a click on the video opens it in a new tab, through yout-ube.com. Online (the app’s site or any web server) it plays in the slide.') }),
+    ], buttons: [{ label: t('Cancel'), run: (c) => c() }, { label: cur ? t('Change video') : t('Add video'), primary: true, run: ok }] });
+    check();
+  };
+
   /** Several icons of one set from Iconify's JSON API (CORS-enabled) in a single request.
    *  Resolves to { name: sanitized svg markup }, following one level of alias. One request per
    *  icon set (instead of one per icon) keeps us under Iconify's rate limit. */
@@ -416,7 +464,7 @@
       ['Editor', ''], [mod + ' S', 'Save (to the opened file, or as a new file)'], [mod + ' O', 'Open a file'], [mod + ' Z / ' + mod + ' ' + sh + ' Z', 'Undo / redo'],
       [mod + ' C / X / V', 'Copy / cut / paste (also images and text from other apps)'], [mod + ' ' + alt + ' C / V', 'Copy / paste properties (position, size, format…)'], [mod + ' B / I / U', 'Bold / italic / underline (selected words, or the whole text)'], [mod + ' ' + sh + ' X', 'Strikethrough'], [mod + ' D', 'Duplicate'], [mod + ' A', 'Select all'],
       [mod + ' G / ' + mod + ' ' + sh + ' G', 'Group / ungroup'], ['Double-click a group', 'Pick one of its elements (change it, type in it)'],
-      ['Del', 'Delete'], ['Arrows (Shift)', 'Nudge 1 px (10 px)'], ['Enter / double-click', 'Edit text'], ['Tab / Shift Tab', 'Indent / outdent paragraphs and list items (while typing)'],['Tab / Shift Tab', 'Next / previous cell (typing in a table)'],['Enter / ↑ ↓', 'Cell below / above (typing in a table; Shift Enter: new line)'],['Enter / double-click', 'Crop the selected picture'],['Enter / double-click', 'Edit the data of the selected chart'], ['Esc', 'Stop editing / deselect'],
+      ['Del', 'Delete'], ['Arrows (Shift)', 'Nudge 1 px (10 px)'], ['Enter / double-click', 'Edit text'], ['Tab / Shift Tab', 'Indent / outdent paragraphs and list items (while typing)'],['Tab / Shift Tab', 'Next / previous cell (typing in a table)'],['Enter / ↑ ↓', 'Cell below / above (typing in a table; Shift Enter: new line)'],['Enter / double-click', 'Crop the selected picture'],['Enter / double-click', 'Edit the data of the selected chart'],['Enter / double-click', 'Change the selected video'], ['Esc', 'Stop editing / deselect'],
       [mod + ' ] / [', 'Forward / backward (Shift: front / back)'], ['T · I · R · E', 'Add text · image · rectangle · ellipse'], ['N', 'New slide'],
       ['Page ↑ / ↓', 'Previous / next slide'], ['Alt drag', 'Move without snapping'], ['Shift drag', 'Keep proportions / straight lines / 15° steps'], [mod + ' ' + t('wheel'), 'Zoom'], ['Space drag', 'Pan (when zoomed in)'],
       ['F5 / Shift F5', 'Present from start / from this slide'],

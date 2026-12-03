@@ -39,6 +39,10 @@
   or make a chart from a table. Title, legend, value labels (written outside, with a line, when a slice or segment is
   too small), gridlines, a colour per series; the default colours stay
   readable for colour-blind viewers.
+- ▶️ **YouTube videos.** Paste a YouTube link on a slide (or **Video** in the toolbar): watch, `youtu.be`, Shorts and live
+  links work, and a link's `t=` sets the start. Choose where it starts and stops, whether it plays as soon as it shows
+  (or when its animation brings it in), muted, looped, with or without the player's controls. The editor, thumbnails
+  and PDF show its picture; the slideshow plays it in the slide and stops it when the slide is left.
 - 📄 **PDF import.** Bring in the pages of a PDF (Beamer, Keynote, PowerPoint or Google Slides export…) as new slides,
   **editable** (text boxes with their fonts, colours and line breaks, pictures you can move, the rest as the slide
   background) or as **pictures** (each page exactly as in the PDF).
@@ -95,6 +99,16 @@ placed like a whole picture (Fill / Fit / Stretch, Focus) and **Fit frame to pic
 
 In both modes, a page that is not the shape of the slides is centred and the rest of the slide takes the colour of its
 edges. Pages whose fonts carry no readable text (rare, old PDFs) keep their text in the background picture.
+
+### Videos
+
+Only YouTube for now. In the slideshow a video plays inside the slide (through `youtube-nocookie.com`) when the viewer
+is online: a click starts it, or it starts by itself with **Play: as soon as it shows** (browsers may then start it
+muted). Clicking in the YouTube player keeps the arrow keys and clicker driving the slides.
+
+YouTube refuses to play inside a page opened from a file (`file://`, e.g. a `.html` on a flashdrive): there, a click
+on the video opens it in a new tab through `yout-ube.com`, which hands it to YouTube's player in a way YouTube accepts
+(a direct link to that player shows the same error). From the app's site or any web server it plays in the slide.
 
 ### Presenting
 
@@ -167,7 +181,7 @@ editable file can export and save new files with no network.
     "id": "…", "bg": { "type": "color|gradient|image", "color": "#fff", "color2": "…", "angle": 135, "src": "…", "page": false },
     "transition": { "effect": "cube-left", "duration": 1000, "easing": "" },
     "auto": 0, "hidden": false, "notes": "…",
-    "els": [{ "type": "text|image|shape|icon", "x": 0, "y": 0, "w": 400, "h": 200, "rot": 0, "opacity": 1,
+    "els": [{ "type": "text|image|shape|icon|table|chart|video|group", "x": 0, "y": 0, "w": 400, "h": 200, "rot": 0, "opacity": 1,
               "anim": { "effect": "rise", "trigger": "click|with|after", "duration": 600, "delay": 0, "order": 1 }, "…": "…" }]
   }],
   "effects": { "custom-…": { "kind": "transition", "in": [{ "x": 100 }, {}], "out": [{}, { "x": -100 }], "inTop": true } },
@@ -180,6 +194,9 @@ A text box linked to a style has `"ts": "h1"` (etc.) and keeps a copy of the sty
 rendering never needs the styles: changing a style rewrites the linked texts (`PZ.setTextStyle` in `model.js`). A linked text
 always matches its style; on load, texts that do not are unlinked.
 
+A video element has `"vid"` (the YouTube video id), `"start"` / `"end"` (seconds, 0: from the beginning / to the end)
+and `"autoplay"`, `"mute"`, `"loop"`, `"controls"`.
+
 A background with `"page": true` is the picture of an imported PDF page: a new slide added after it starts with the
 theme's background colour instead of a copy of that page.
 
@@ -190,7 +207,9 @@ forward when going back instead of being rewound.
 
 ## Privacy
 
-Only these requests leave the device: pictures you link to, Google Fonts when a slide uses one (system
+Only these requests leave the device: pictures you link to, YouTube videos you add (their picture from
+`i.ytimg.com`; the player from `youtube-nocookie.com` only when one plays in the slideshow; `yout-ube.com` when a click opens one in
+a new tab from a page opened from a file), Google Fonts when a slide uses one (system
 fonts never load anything; fonts can be embedded on export), the online icon search (Iconify) when you
 use it, and pdf.js from jsDelivr when you import a PDF (not when the app carries it: `build:pdfjs`, or an editable file
 exported with the PDF reader; the PDF itself never leaves the browser). Nothing else: no analytics, no cookies.

@@ -85,6 +85,8 @@
     // render
     'Double-click to add a picture': 'Double-cliquez pour ajouter une image',
     'Image not found: {ref}': 'Image introuvable : {ref}',
+    'Double-click to choose a video': 'Double-cliquez pour choisir une vidéo',
+    'Video': 'Vidéo',
     // boot
     'The presentation inside this file is damaged: {msg}': 'La présentation contenue dans ce fichier est endommagée : {msg}',
     'No presentation found in this file.': 'Aucune présentation trouvée dans ce fichier.',

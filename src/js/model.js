@@ -5,7 +5,7 @@
  *     assets:{id: dataURL}, password? }
  *   slide:   { id, bg, transition:{effect, duration, easing}, auto, hidden, notes, els:[element] }
  *   bg:      { type: color|gradient|image, color, color2, angle, radial, src, fit, overlay, overlayOpacity, page }
- *   element: { id, type:'text'|'image'|'shape'|'icon'|'group', x, y, w, h, rot, opacity, locked, shadow, link, anim, ... }
+ *   element: { id, type:'text'|'image'|'shape'|'icon'|'group'|'table'|'chart'|'video', x, y, w, h, rot, opacity, locked, shadow, link, anim, ... }
  *   group:   { ..., els:[element] }: its elements are placed in the group's own box (x, y from its top-left corner,
  *            before its rotation) and move, turn, fade and animate with it. The box always fits them (PZ.fitGroup).
  * Coordinates are logical pixels of the slide (1920×1080 for 16:9) whatever the screen size.
@@ -242,8 +242,8 @@
     { id: 'text', name: 'Text format' }, { id: 'look', name: 'Appearance' }, { id: 'anim', name: 'Animation' },
   ];
   const LOOK_KEYS = { text: [], shape: ['fill', 'fill2', 'gangle', 'stroke', 'sw', 'dash', 'radius'], image: ['radius', 'bw', 'bc', 'filters'], icon: ['color', 'sw'], group: [],
-    table: ['header', 'hfill', 'hcolor', 'fill', 'band', 'stroke', 'sw'], chart: ['kind', 'horiz', 'stack', 'area', 'dots', 'donut', 'legend', 'values', 'callouts', 'grid', 'colors'] };
-  const CONTENT_KEYS = ['id', 'html', 'src', 'svg', 'name', 'alt', 'crop', 'link', 'locked', 'els', 'cells', 'labels', 'series', 'links', 'title'];
+    table: ['header', 'hfill', 'hcolor', 'fill', 'band', 'stroke', 'sw'], video: ['radius', 'bw', 'bc'], chart: ['kind', 'horiz', 'stack', 'area', 'dots', 'donut', 'legend', 'values', 'callouts', 'grid', 'colors'] };
+  const CONTENT_KEYS = ['id', 'html', 'src', 'svg', 'name', 'alt', 'crop', 'link', 'locked', 'els', 'cells', 'labels', 'series', 'links', 'title', 'vid', 'start', 'end'];
 
   /** What "Copy properties" keeps of an element: everything but its content. */
   PZ.propsOf = function (el) {
@@ -358,6 +358,8 @@
   };
   PZ.make = {
     text: (doc, o) => { o = textOf(doc, o); return base('text', Object.assign({ html: 'Text', autoH: true }, o, { style: styleOf(doc, o) })); },
+    /** o.vid: a YouTube video id; o.start / o.end: seconds (0: from the start / to the end). */
+    video: (doc, o) => base('video', Object.assign({ vid: '', start: 0, end: 0, autoplay: false, mute: false, loop: false, controls: true, radius: 0, bw: 0, bc: '#ffffff' }, o)),
     image: (doc, o) => base('image', Object.assign({ src: '', fit: 'cover', pos: '50% 50%', radius: 0, bw: 0, bc: '#ffffff', alt: '', flip: false, filters: null, crop: null }, o)),
     shape: (doc, o) => base('shape', Object.assign({ shape: 'rect', fill: (doc.theme && doc.theme.accent) || '#5b5bf0', fill2: '', gangle: 135,
       stroke: '', sw: 0, dash: '', radius: 0, html: '' }, o, { style: styleOf(doc, o, SHAPE_TEXT) })),
@@ -578,6 +580,72 @@
   /** Chart data from a table element: its first row names the series, its first column the categories. */
   PZ.chartDataFromTable = (tb) => PZ.chartFromGrid(tb.cells.map((row) => row.map((c) => PZ.htmlToText(c.html).replace(/\s+/g, ' ').trim())));
 
+  // ---------------------------------------------------------------- videos
+  /* A video is a YouTube video shown in the slide: its picture in the editor, thumbnails and PDF; the YouTube player
+   * (youtube-nocookie.com) in the slideshow, started by a click or as soon as it shows (autoplay). start / end in
+   * seconds (0: from the beginning / to the end). */
+  const YT_ID = /^[\w-]{11}$/;
+  const VIDEO_MAX = 360000; // 100 hours
+
+  /** Seconds from "90", "1:30", "1:02:03", "1m30s", "1h2m3s" (YouTube's t= values too). null if none. */
+  PZ.parseTime = function (v) {
+    if (typeof v === 'number') return isFinite(v) && v >= 0 ? Math.floor(v) : null;
+    const s = String(v == null ? '' : v).trim().toLowerCase();
+    let m = /^(\d+)(?::([0-5]?\d))?(?::([0-5]?\d))?$/.exec(s);
+    if (m) return [m[1], m[2], m[3]].filter((x) => x != null).reduce((a, x) => a * 60 + Number(x), 0);
+    m = /^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/.exec(s);
+    return m && (m[1] || m[2] || m[3]) ? (+m[1] || 0) * 3600 + (+m[2] || 0) * 60 + (+m[3] || 0) : null;
+  };
+  /** 90 → "1:30", 3723 → "1:02:03". */
+  PZ.fmtTime = function (sec) {
+    sec = Math.max(0, Math.floor(sec || 0));
+    const hh = Math.floor(sec / 3600), mm = Math.floor(sec / 60) % 60, ss = String(sec % 60).padStart(2, '0');
+    return hh ? `${hh}:${String(mm).padStart(2, '0')}:${ss}` : `${mm}:${ss}`;
+  };
+
+  /** {vid, start, end} from a YouTube link (watch, youtu.be, shorts, live, embed; t= / start= / end=) or a bare video id.
+   *  null when it is not one. */
+  PZ.parseYouTube = function (s) {
+    s = typeof s === 'string' ? s.trim() : '';
+    if (YT_ID.test(s)) return { vid: s, start: 0, end: 0 };
+    let u;
+    try { u = new URL(/^[a-z][\w+.-]*:\/\//i.test(s) ? s : 'https://' + s); } catch (e) { return null; }
+    if (!/^https?:$/.test(u.protocol)) return null;
+    const host = u.hostname.toLowerCase().replace(/^(www|m|music)\./, '');
+    const parts = u.pathname.split('/').filter(Boolean);
+    let vid = '';
+    if (host === 'youtu.be') vid = parts[0];
+    else if (host === 'youtube.com' || host === 'youtube-nocookie.com') {
+      if (parts[0] === 'watch') vid = u.searchParams.get('v');
+      else if (['embed', 'shorts', 'live', 'v', 'e'].includes(parts[0])) vid = parts[1];
+    }
+    if (!YT_ID.test(vid || '')) return null;
+    const q = (k) => u.searchParams.get(k) || (new RegExp('[#&]' + k + '=([^&]+)').exec(u.hash) || [])[1];
+    const start = PZ.parseTime(q('t') || q('start')) || 0, end = PZ.parseTime(q('end')) || 0;
+    return { vid, start, end: end > start ? end : 0 };
+  };
+
+  /** The YouTube player's address for a video element; play: start playing at once. */
+  PZ.videoSrc = function (el, play) {
+    const q = ['rel=0', 'playsinline=1'];
+    if (play) q.push('autoplay=1');
+    if (el.mute) q.push('mute=1');
+    if (!el.controls) q.push('controls=0');
+    if (el.start) q.push('start=' + el.start);
+    if (el.end) q.push('end=' + el.end);
+    if (el.loop) q.push('loop=1', 'playlist=' + el.vid); // YouTube loops a playlist only: the video is its own
+    return `https://www.youtube-nocookie.com/embed/${el.vid}?${q.join('&')}`;
+  };
+  /** The video's page on YouTube (at its start time). */
+  PZ.videoPage = (el) => `https://www.youtube.com/watch?v=${el.vid}` + (el.start ? `&t=${el.start}s` : '');
+  /** Where a video opens outside the page, when the page cannot play it (opened from a file): yout-ube.com sends it to
+   *  YouTube's player with an address YouTube accepts, where a direct link to that player shows error 153. */
+  PZ.videoOutside = (el) => `https://yout-ube.com/watch?v=${el.vid}` + (el.start ? `&t=${el.start}s` : '');
+  /** Its picture (480 × 360; 16:9 videos have black bars that a 16:9 frame crops). */
+  PZ.videoPoster = (el) => `https://i.ytimg.com/vi/${el.vid}/hqdefault.jpg`;
+  /** Pages opened from a file have no address YouTube accepts: its player refuses to play there (error 153). */
+  PZ.canEmbedVideo = () => typeof location === 'undefined' || /^https?:$/.test(location.protocol);
+
   // ---------------------------------------------------------------- groups
   /* A group is one element made of others: selected, moved, resized, turned, faded and animated as a whole.
    * Its elements keep their own look, text and angle; their x, y are measured from the group's top-left corner
@@ -659,7 +727,7 @@
     if (e.html) e.html = fs(e.html);
     if (e.type === 'table') { e.cells.forEach((row) => row.forEach((c) => { c.html = fs(c.html); })); e.sw = sc(e.sw); }
     if (e.type === 'shape') { e.sw = sc(e.sw); e.radius = sc(e.radius); }
-    if (e.type === 'image') { e.bw = sc(e.bw); e.radius = sc(e.radius); }
+    if (e.type === 'image' || e.type === 'video') { e.bw = sc(e.bw); e.radius = sc(e.radius); }
   }
 
   /** Resize group g to w × h, its elements following (from the top-left corner of the group, which stays).
@@ -775,7 +843,7 @@
   ];
 
   // ---------------------------------------------------------------- validation (shared links and files are untrusted)
-  const TYPES = new Set(['text', 'image', 'shape', 'icon', 'group', 'table', 'chart']);
+  const TYPES = new Set(['text', 'image', 'shape', 'icon', 'group', 'table', 'chart', 'video']);
   const GROUP_DEPTH = 8;
   const ALIGN = new Set(['left', 'center', 'right', 'justify']);
   const VALIGN = new Set(['top', 'middle', 'bottom']);
@@ -849,6 +917,14 @@
       el.els = normEls(e.els, theme, depth + 1).map((c) => Object.assign(c, { anim: null, locked: false }));
     } else if (e.type === 'table') normTable(el, e, theme);
     else if (e.type === 'chart') normChart(el, e, theme);
+    else if (e.type === 'video') {
+      el.vid = typeof e.vid === 'string' && YT_ID.test(e.vid) ? e.vid : '';
+      el.start = Math.floor(PZ.clamp(N(e.start, 0), 0, VIDEO_MAX));
+      const end = Math.floor(PZ.clamp(N(e.end, 0), 0, VIDEO_MAX));
+      el.end = end > el.start ? end : 0;
+      el.autoplay = !!e.autoplay; el.mute = !!e.mute; el.loop = !!e.loop; el.controls = e.controls !== false;
+      el.radius = PZ.clamp(N(e.radius, 0), 0, 2000); el.bw = PZ.clamp(N(e.bw, 0), 0, 200); el.bc = C(e.bc, '#ffffff');
+    }
     return el;
   };
 

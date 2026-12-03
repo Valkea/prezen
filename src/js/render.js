@@ -74,9 +74,26 @@
 
   PZ.imageFilters = filters;
 
-  function missing(body, label, mode) {
+  function missing(body, label, mode, icon) {
     body.classList.add('pz-missing');
-    body.appendChild(h('div', { class: 'pz-missing-in' }, PZ.icon('image'), mode === 'edit' ? h('span', { text: label }) : null));
+    body.appendChild(h('div', { class: 'pz-missing-in' }, PZ.icon(icon || 'image'), mode === 'edit' ? h('span', { text: label }) : null));
+  }
+
+  // play button over a video's picture: vector, so it stays sharp in the PDF
+  const PLAY_SVG = '<svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="48" fill="rgba(0,0,0,.6)" stroke="#fff" stroke-width="3"/><path d="M40 30v40l32-20z" fill="#fff"/></svg>';
+
+  /** A video: its picture (YouTube's thumbnail) and a play button. The player (player.js) puts the YouTube player
+   *  over it while the slide shows. */
+  function videoBox(el, mode) {
+    const box = h('div', { class: 'pz-video-box' });
+    box.style.borderRadius = el.radius + 'px';
+    if (el.bw) box.style.border = `${el.bw}px solid ${PZ.color(el.bc, '#fff')}`;
+    if (!el.vid) { missing(box, PZ.t('Double-click to choose a video'), mode, 'video'); return box; }
+    const img = h('img', { class: 'pz-video-poster', alt: '', draggable: 'false', referrerpolicy: 'no-referrer' });
+    img.addEventListener('error', () => img.remove()); // offline: the dark box and its button stay
+    img.src = PZ.videoPoster(el);
+    box.append(img, h('div', { class: 'pz-video-play', html: PLAY_SVG }));
+    return box;
   }
 
   // natural width / height of each picture already seen, so re-rendering a cropped one does not blink
@@ -167,6 +184,10 @@
     } else if (el.type === 'table') {
       body.appendChild(tableGrid(el, mode));
       if (sh && sh.box) body.firstChild.style.boxShadow = sh.box;
+    } else if (el.type === 'video') {
+      const box = videoBox(el, mode);
+      if (sh && sh.box) box.style.boxShadow = sh.box;
+      body.appendChild(box);
     } else if (el.type === 'chart') {
       body.appendChild(PZ.chartSvg(el, doc));
       if (sh && sh.drop) body.style.filter = sh.drop;

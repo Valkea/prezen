@@ -315,6 +315,7 @@ body.pz-editor-body { margin: 0; background: var(--bg); color: var(--text); font
 .dlg-url-row { display: flex; gap: 8px; align-items: center; margin: 6px 0; }
 .dlg-preview { margin-top: 10px; display: flex; justify-content: center; }
 .dlg-preview img { max-width: 100%; max-height: 260px; border-radius: 8px; box-shadow: 0 0 0 1px var(--line); }
+.dlg-time { width: 7em; min-width: 0; font-variant-numeric: tabular-nums; }
 .dlg-status { display: block; color: var(--muted); font-size: 12px; margin: 6px 0; }
 .dlg-icon-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(52px, 1fr)); gap: 4px; max-height: 50vh; overflow: auto; margin-top: 8px; }
 .dlg-icon-cat { grid-column: 1 / -1; color: var(--muted); font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; padding: 8px 2px 2px; }

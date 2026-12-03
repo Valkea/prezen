@@ -345,6 +345,7 @@
     if (el.type === 'group') return t('Group');
     if (el.type === 'table') { const s = PZ.htmlToText(el.cells[0].map((c) => c.html).join(' ')); return s ? s.slice(0, 28) : t('Table'); }
     if (el.type === 'chart') return el.title ? el.title.slice(0, 28) : t('Chart');
+    if (el.type === 'video') return t('Video');
     return t('Image');
   }
 
@@ -381,7 +382,7 @@
   }
 
   // ---------------------------------------------------------------- element
-  const typeName = (el) => ({ text: t('Text'), image: t('Image'), shape: t((PZ.SHAPES[el.shape] || {}).name || 'Shape'), icon: t('Icon'), group: t('Group'), table: t('Table'), chart: t('Chart') })[el.type];
+  const typeName = (el) => ({ text: t('Text'), image: t('Image'), shape: t((PZ.SHAPES[el.shape] || {}).name || 'Shape'), icon: t('Icon'), group: t('Group'), table: t('Table'), chart: t('Chart'), video: t('Video') })[el.type];
   // the box shadow is part of the element's look: it lives in its main style section
   const withShadow = (el, body) => { body.appendChild(ui.row(t('Shadow'), ui.select(el.shadow, Object.entries(PZ.SHADOWS).filter(([k2]) => k2 !== 'text').map(([k2, v]) => ({ value: k2, label: t(v.name) })), set('Shadow', (v) => { el.shadow = v; })))); return body; };
   /** The sections of an element's own look: text, shape, picture or icon. */
@@ -390,6 +391,7 @@
     if (el.type === 'shape') { pane.appendChild(ui.section('Shape', withShadow(el, shapeControls(el)), { open: true })); pane.appendChild(ui.section('Text in shape', textControls(el, false), { open: true })); }
     if (el.type === 'image') pane.appendChild(ui.section('Image', withShadow(el, imageControls(el)), { open: true }));
     if (el.type === 'icon') pane.appendChild(ui.section('Icon', withShadow(el, iconControls(el)), { open: true }));
+    if (el.type === 'video') pane.appendChild(ui.section('Video', withShadow(el, videoControls(el)), { open: true }));
     if (el.type === 'table') { pane.appendChild(ui.section('Table', withShadow(el, tableControls(el)), { open: true })); pane.appendChild(ui.section('Text in table', textControls(el, false), { open: true })); }
     if (el.type === 'chart') { pane.appendChild(ui.section('Chart', withShadow(el, chartControls(el)), { open: true })); pane.appendChild(ui.section('Chart text', chartTextControls(el), { open: true })); }
     if (el.type === 'group') {
@@ -681,6 +683,35 @@
         set('Title alignment', (v) => { st.align = v; }))));
   }
 
+  /** Which YouTube video, the part played, how it plays; its frame. */
+  function videoControls(el) {
+    const box = h('div');
+    box.appendChild(h('div', { class: 'ed-src' }, h('span', { class: 'ed-src-badge', text: 'YouTube' }),
+      el.vid ? h('code', { class: 'ed-src-ref', title: PZ.videoPage(el), text: PZ.videoPage(el).replace('https://www.', '') }) : null));
+    box.appendChild(h('div', { class: 'ui-btn-row' },
+      h('button', { class: 'ui-btn ui-small', text: el.vid ? t('Change…') : t('Choose video…'), title: t('Change the video or the part played (Enter)'), onClick: () => E.changeVideo(el) }),
+      el.vid ? h('button', { class: 'ui-btn ui-small ui-ghost', text: t('Open on YouTube'), onClick: () => window.open(PZ.videoPage(el), '_blank', 'noopener') }) : null));
+    // a time typed as 1:30, 1:02:03 or 90; empty: from the beginning / to the end
+    const time = (v, ph, apply) => ui.text(v ? PZ.fmtTime(v) : '', (txt, done) => {
+      if (!done) return;
+      const sec = txt.trim() ? PZ.parseTime(txt) : 0;
+      if (sec == null) { PZ.toast(t('Times look like 1:30, 1:02:03 or 90 (seconds).'), { type: 'warn' }); E.refresh('inspector'); return; }
+      apply(sec);
+    }, { placeholder: ph });
+    box.appendChild(ui.row(t('Start at'), time(el.start, '0:00', (v) => live('Video start', () => { el.start = v; if (el.end <= v) el.end = 0; }, true))));
+    box.appendChild(ui.row(t('Stop at'), time(el.end, t('end'), (v) => live('Video end', () => { el.end = v > el.start ? v : 0; }, true))));
+    box.appendChild(ui.row(t('Play'), ui.toggle(el.autoplay, set('Video autoplay', (v) => { el.autoplay = v; }, true), t('As soon as it shows'))));
+    box.appendChild(ui.row(' ', ui.toggle(el.mute, set('Video sound', (v) => { el.mute = v; }, true), t('Muted'))));
+    box.appendChild(ui.row(' ', ui.toggle(el.loop, set('Video loop', (v) => { el.loop = v; }, true), t('Loop'))));
+    box.appendChild(ui.row(' ', ui.toggle(el.controls, set('Video controls', (v) => { el.controls = v; }, true), t('Player controls'))));
+    box.appendChild(h('p', { class: 'ed-hint', text: el.autoplay ? t('Starts when the slide shows (or when its animation brings it in), and stops when the slide is left. Browsers may start it muted.')
+      : t('In the slideshow, click the video to play it. It stops when the slide is left.') }));
+    if (!PZ.canEmbedVideo()) box.appendChild(h('p', { class: 'ed-hint ed-warn', text: t('This page is opened from a file: YouTube does not play videos inside it. In the slideshow, a click on the video opens it in a new tab, through yout-ube.com. Online (the app’s site or any web server) it plays in the slide.') }));
+    box.appendChild(ui.row(t('Corners'), ui.slider(el.radius, set('Corner radius', (v) => { el.radius = v; }), { min: 0, max: Math.round(Math.min(el.w, el.h) / 2) })));
+    box.appendChild(ui.row(t('Border'), ui.number(el.bw, set('Border', (v) => { el.bw = v; }), { min: 0, max: 200, unit: 'px' }), ui.color(el.bc, set('Border colour', (v) => { el.bc = v || '#ffffff'; }))));
+    return box;
+  }
+
   function iconControls(el) {
     return h('div', null,
       ui.row(t('Colour'), ui.color(el.color, set('Icon colour', (v) => { el.color = v || '#000000'; }), { palette: [E.doc.theme.accent, E.doc.theme.color, E.doc.theme.accent2] })),
@@ -758,7 +789,7 @@
     const p = E.props(), els = E.selected();
     if (!p || !els.length) { E.pasteProps(); return; }
     const last = E.propGroups();
-    const from = p.type === 'text' ? (p.ts && E.doc.textStyles[p.ts] ? tsName(p.ts) : t('Text')) : p.type === 'shape' ? t((PZ.SHAPES[p.shape] || {}).name || 'Shape') : t(p.type === 'icon' ? 'Icon' : p.type === 'group' ? 'Group' : 'Image');
+    const from = p.type === 'text' ? (p.ts && E.doc.textStyles[p.ts] ? tsName(p.ts) : t('Text')) : p.type === 'shape' ? t((PZ.SHAPES[p.shape] || {}).name || 'Shape') : typeName(p);
     const boxes = [];
     const rows = PZ.PROP_GROUPS.map((g) => {
       const ok = els.some((el) => PZ.canPasteProps(p, el, g.id));

@@ -769,3 +769,56 @@ test('charts: values that do not fit go outside by default, kept apart and insid
   const full = PZ.spreadLabels([{ pos: 5, size: 6 }, { pos: 5, size: 6 }], 0, 10);
   assert.equal(full.filter((i) => i.at == null).length, 1, 'one that cannot fit is left out');
 });
+
+test('YouTube links: watch, short, shorts, live, embed, bare id; start and end times', () => {
+  const id = 'dQw4w9WgXcQ';
+  const v = (s) => plain(PZ.parseYouTube(s));
+  assert.deepEqual(v(`https://www.youtube.com/watch?v=${id}`), { vid: id, start: 0, end: 0 });
+  assert.deepEqual(v(`https://youtu.be/${id}?si=abc&t=90`), { vid: id, start: 90, end: 0 });
+  assert.deepEqual(v(`youtube.com/watch?v=${id}&list=PL1&t=1m30s`), { vid: id, start: 90, end: 0 });
+  assert.deepEqual(v(`https://m.youtube.com/shorts/${id}`), { vid: id, start: 0, end: 0 });
+  assert.deepEqual(v(`https://www.youtube.com/live/${id}?feature=share`), { vid: id, start: 0, end: 0 });
+  assert.deepEqual(v(`https://www.youtube-nocookie.com/embed/${id}?start=10&end=20`), { vid: id, start: 10, end: 20 });
+  assert.deepEqual(v(`https://www.youtube.com/embed/${id}?start=30&end=20`), { vid: id, start: 30, end: 0 });
+  assert.deepEqual(v(`https://www.youtube.com/watch?v=${id}#t=1h2m3s`), { vid: id, start: 3723, end: 0 });
+  assert.deepEqual(v(id), { vid: id, start: 0, end: 0 });
+  for (const bad of ['', 'hello', 'https://vimeo.com/123', `https://example.com/watch?v=${id}`, 'https://youtu.be/short', `javascript://youtu.be/${id}`, 'https://www.youtube.com/watch?v=bad"id<x>1'])
+    assert.equal(PZ.parseYouTube(bad), null, bad);
+});
+
+test('video times: typed, YouTube style, formatted back', () => {
+  assert.equal(PZ.parseTime('90'), 90);
+  assert.equal(PZ.parseTime('1:30'), 90);
+  assert.equal(PZ.parseTime('1:02:03'), 3723);
+  assert.equal(PZ.parseTime('2m'), 120);
+  assert.equal(PZ.parseTime('1h2m3s'), 3723);
+  assert.equal(PZ.parseTime(12.7), 12);
+  for (const bad of ['', 'abc', '1:75', '-5', '1.5m', null]) assert.equal(PZ.parseTime(bad), null, String(bad));
+  assert.equal(PZ.fmtTime(90), '1:30');
+  assert.equal(PZ.fmtTime(5), '0:05');
+  assert.equal(PZ.fmtTime(3723), '1:02:03');
+});
+
+test('video elements: validated, embedded through youtube-nocookie with their options', () => {
+  const d = PZ.newDoc();
+  const el = PZ.make.video(d, { vid: 'dQw4w9WgXcQ', start: 10 });
+  assert.deepEqual(plain(PZ.normalizeEl(plain(el), d.theme)), plain(el));
+  const n = PZ.normalizeEl({ type: 'video', vid: '"><script>', start: -5, end: 3, autoplay: 1, controls: false, bc: 'red;x' }, d.theme);
+  assert.equal(n.vid, '');
+  assert.equal(n.start, 0);
+  assert.equal(n.end, 3);
+  assert.equal(n.autoplay, true);
+  assert.equal(n.controls, false);
+  assert.equal(n.bc, '#ffffff');
+  assert.equal(PZ.normalizeEl({ type: 'video', vid: 'dQw4w9WgXcQ', start: 50, end: 20 }, d.theme).end, 0);
+  assert.equal(PZ.videoSrc(el, false), 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?rel=0&playsinline=1&start=10');
+  const all = Object.assign({}, el, { mute: true, loop: true, controls: false, end: 40 });
+  assert.equal(PZ.videoSrc(all, true), 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?rel=0&playsinline=1&autoplay=1&mute=1&controls=0&start=10&end=40&loop=1&playlist=dQw4w9WgXcQ');
+  assert.equal(PZ.videoPage(el), 'https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=10s');
+  assert.equal(PZ.videoOutside(el), 'https://yout-ube.com/watch?v=dQw4w9WgXcQ&t=10s');
+  // copied properties keep the frame and playback options, not the video
+  const p = PZ.propsOf(all);
+  assert.equal(p.vid, undefined);
+  assert.equal(p.start, undefined);
+  assert.equal(p.mute, true);
+});

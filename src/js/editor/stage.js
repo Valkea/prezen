@@ -450,7 +450,7 @@
     const [sx, sy] = DIRS[hd];
     const th = (el.rot * Math.PI) / 180, cos = Math.cos(th), sin = Math.sin(th);
     const cx0 = o.x + o.w / 2, cy0 = o.y + o.h / 2;
-    const keepRatio = (ev) => (sx && sy) && (ev.shiftKey !== (el.type === 'image' || el.type === 'icon' || el.type === 'group'));
+    const keepRatio = (ev) => (sx && sy) && (ev.shiftKey !== (el.type === 'image' || el.type === 'video' || el.type === 'icon' || el.type === 'group'));
     // a group's elements follow from their place at the start; an even resize (corner) also scales their text and borders
     const inside = el.type === 'group' ? PZ.clone(el.els) : null;
     let node = nodeOf(el.id);
@@ -555,6 +555,7 @@
     else if (el.type === 'image' && el.src) S.startCrop(el.id);
     else if (el.type === 'image') replaceImage(el);
     else if (el.type === 'chart') PZ.edDialogs.chartData(el);
+    else if (el.type === 'video') E.changeVideo(el);
     else if (el.type === 'icon') PZ.edDialogs.icons({ onPick: (svg, name) => E.update('Replace icon', () => { el.svg = svg; el.name = name; }) });
   }
 
@@ -597,6 +598,7 @@
       one && one.type === 'image' && one.src && !one.locked ? { label: crop ? t('Done cropping') : t('Crop picture'), icon: 'crop', kbd: t('Enter'), run: () => (crop ? S.endCrop() : S.startCrop(one.id)) } : null,
       one && one.type === 'image' && !one.locked ? { label: t('Replace image…'), icon: 'image', run: () => replaceImage(one) } : null,
       one && one.type === 'chart' ? { label: t('Edit chart data…'), icon: 'table', kbd: t('Enter'), run: () => PZ.edDialogs.chartData(one) } : null,
+      one && one.type === 'video' ? { label: t('Change video…'), icon: 'video', kbd: t('Enter'), run: () => E.changeVideo(one) } : null,
       has ? '-' : null,
       has ? { label: t('Delete'), icon: 'trash', kbd: t('Del'), danger: true, run: () => E.deleteSel() } : null,
       !has ? '-' : null,
@@ -625,7 +627,9 @@
     for (const f of imgs) E.insertImage(PZ.addAsset(E.doc, await PZ.imageFileToDataUrl(f)), p);
     if (!imgs.length) {
       const url = (e.dataTransfer.getData('text/uri-list') || e.dataTransfer.getData('text/plain') || '').trim();
-      if (/^https?:\/\//.test(url)) E.insertImage(url, p);
+      const video = E.videoLink(url);
+      if (video) E.insertVideo(video, p);
+      else if (/^https?:\/\//.test(url)) E.insertImage(url, p);
     }
   }
 
